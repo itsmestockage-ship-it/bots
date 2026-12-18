@@ -1,0 +1,13 @@
+name: Bots
+version: 0.1.0
+main: me.bots.Bots
+api-version: '1.21'
+description: Player-like PvP practice bots with teachable styles
+commands:
+  bot:
+    description: Control PvP bots
+    usage: /bot <spawn|remove|list|difficulty|kind|walk|fight|teach|style>
+    permission: bots.admin
+permissions:
+  bots.admin:
+    default: op
