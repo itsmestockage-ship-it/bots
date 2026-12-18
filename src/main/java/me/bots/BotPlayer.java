@@ -45,9 +45,7 @@ public final class BotPlayer extends ServerPlayer {
         UUID id = UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8));
         GameProfile profile = new GameProfile(id, name);
         if (skinSource != null) {
-            Multimap<String, Property> m = HashMultimap.create();
-            for (Property pr : skinSource.getProperties().values()) m.put(pr.name(), pr);
-            profile = new GameProfile(id, name, new PropertyMap(m));
+            for (Property pr : skinSource.getProperties().values()) profile.getProperties().put(pr.name(), pr);
         }
         BotPlayer bot = new BotPlayer(server, level, profile);
         bot.setPos(loc.getX(), loc.getY(), loc.getZ());
