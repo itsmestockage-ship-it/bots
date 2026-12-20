@@ -1,10 +1,8 @@
 package me.bots;
 
-import com.google.common.collect.HashMultimap;
-import com.google.common.collect.Multimap;
+import com.destroystokyo.paper.profile.ProfileProperty;
 import com.mojang.authlib.GameProfile;
 import com.mojang.authlib.properties.Property;
-import com.mojang.authlib.properties.PropertyMap;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPromise;
@@ -25,28 +23,28 @@ import org.bukkit.craftbukkit.CraftWorld;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.UUID;
 
 /** A real ServerPlayer with no client: vanilla knockback, animations, combat and tracking all apply. */
 public final class BotPlayer extends ServerPlayer {
-    public record Spec(String name, Location spawn, BotBrain.Kind kind, Difficulty diff,
-                       GameProfile skin, Style style, boolean walk) {}
-
     public BotBrain brain;
-    public Spec spec;
+    public String botName;
+    public Location home;
+    public List<ProfileProperty> skin;
 
     private BotPlayer(MinecraftServer s, ServerLevel l, GameProfile p) {
         super(s, l, p, ClientInformation.createDefault());
     }
 
-    public static BotPlayer create(String name, Location loc, GameProfile skinSource) {
+    public static BotPlayer create(String name, Location loc, List<ProfileProperty> skin) {
         MinecraftServer server = MinecraftServer.getServer();
         ServerLevel level = ((CraftWorld) loc.getWorld()).getHandle();
         UUID id = UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8));
         GameProfile profile = new GameProfile(id, name);
-        if (skinSource != null) {
-            for (Property pr : skinSource.getProperties().values()) profile.getProperties().put(pr.name(), pr);
-        }
+        if (skin != null)
+            for (ProfileProperty pp : skin)
+                profile.getProperties().put(pp.getName(), new Property(pp.getName(), pp.getValue(), pp.getSignature()));
         BotPlayer bot = new BotPlayer(server, level, profile);
         bot.setPos(loc.getX(), loc.getY(), loc.getZ());
         server.getPlayerList().placeNewPlayer(new FakeConnection(), bot, CommonListenerCookie.createInitial(profile, false));

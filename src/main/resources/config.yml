@@ -1,0 +1,12 @@
+# Bots configuration
+allow-block-edit: true        # bots may dig and place blocks to reach their target
+bots-fight-each-other: false
+aggro-range: 24               # how far hostile bots notice players (blocks)
+# Skins are picked at random from these usernames. Put any real Minecraft usernames here.
+skins:
+  - jeb_
+  - Dinnerbone
+  - Notch
+  - Grumm
+  - Searge
+  - slicedlime
