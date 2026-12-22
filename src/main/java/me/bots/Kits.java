@@ -133,4 +133,17 @@ public final class Kits {
         String n = src.getInventory().getItemInMainHand().getType().name();
         return n.contains("AXE") && !n.contains("PICKAXE") ? Kind.AXE : n.equals("MACE") ? Kind.MACE : n.contains("BOW") ? Kind.ARCHER : Kind.SWORD;
     }
+
+    public static Kind inferKindFromHotbar(Player p) {
+        for (int i = 0; i < 9; i++) {
+            ItemStack it = p.getInventory().getItem(i);
+            if (it == null) continue;
+            String n = it.getType().name();
+            if (n.equals("MACE")) return Kind.MACE;
+            if (n.endsWith("_SWORD")) return Kind.SWORD;
+            if (n.endsWith("_AXE")) return Kind.AXE;
+            if (n.endsWith("BOW")) return Kind.ARCHER;
+        }
+        return Kind.SWORD;
+    }
 }

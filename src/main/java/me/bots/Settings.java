@@ -1,0 +1,52 @@
+package me.bots;
+
+import org.bukkit.Material;
+import org.bukkit.configuration.file.FileConfiguration;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/** Every feature that can be switched on or off. They show up in the Settings menu and are saved in config.yml. */
+public final class Settings {
+    public static final class Toggle {
+        public final String key, name, desc; public final Material icon; public final boolean def; public boolean value;
+        Toggle(String key, String name, String desc, Material icon, boolean def) {
+            this.key = key; this.name = name; this.desc = desc; this.icon = icon; this.def = def; this.value = def;
+        }
+    }
+    public static final Map<String, Toggle> ALL = new LinkedHashMap<>();
+    private static void add(String key, String name, String desc, Material icon, boolean def) { ALL.put(key, new Toggle(key, name, desc, icon, def)); }
+
+    static {
+        add("block-edit", "Block editing", "Bots dig and place blocks to reach targets", Material.IRON_PICKAXE, true);
+        add("fight-bots", "Bots fight each other", "Hostile bots also attack other bots", Material.DIAMOND_SWORD, false);
+        add("death-ban", "Death ban", "A bot that dies is gone for good (no respawn)", Material.WITHER_SKELETON_SKULL, false);
+        add("drop-on-death", "Drop items on death", "Dead bots drop their gear", Material.CHEST, false);
+        add("death-messages", "Death messages", "Show chat messages when bots die", Material.OAK_SIGN, false);
+        add("spawn-protection", "Spawn protection", "Bots are invulnerable for 3 seconds after spawning", Material.TOTEM_OF_UNDYING, true);
+        add("idle-life", "Idle activities", "Bots look around, wander, fidget and pick up items", Material.LEATHER_BOOTS, true);
+        add("chop-trees", "Chop trees", "Bots low on wood cut down nearby trees", Material.IRON_AXE, true);
+        add("crafting", "Crafting", "Bots craft planks, sticks and wooden tools", Material.CRAFTING_TABLE, true);
+        add("hide", "Hide from players", "Weak bots crouch behind cover when they see players", Material.COBBLESTONE_STAIRS, true);
+        add("dig-down", "Pacifists dig down", "Fleeing pacifists dig a hole, seal it and wait", Material.DIAMOND_SHOVEL, true);
+        add("web-spam", "Web spam", "Weak, low-health bots place cobwebs when chased", Material.COBWEB, true);
+        add("wind-charges", "Wind charge tricks", "Bots use wind charges to launch, escape or climb", Material.WIND_CHARGE, true);
+        add("pearls", "Ender pearls", "Skilled bots throw pearls to close distance", Material.ENDER_PEARL, true);
+        add("debug", "Combat debug", "Ops see damage, crit and cooldown numbers for bot hits", Material.SPYGLASS, false);
+        add("paused", "Pause all bots", "Freezes every bot's AI", Material.CLOCK, false);
+    }
+
+    public static boolean on(String key) { Toggle t = ALL.get(key); return t != null && t.value; }
+
+    public static void load(FileConfiguration c) {
+        for (Toggle t : ALL.values()) t.value = c.getBoolean("settings." + t.key, t.def);
+    }
+    public static boolean toggle(String key) {
+        Toggle t = ALL.get(key);
+        if (t == null) return false;
+        t.value = !t.value;
+        Bots.I.getConfig().set("settings." + key, t.value);
+        Bots.I.saveConfig();
+        return t.value;
+    }
+}

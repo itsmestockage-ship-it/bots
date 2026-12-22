@@ -29,7 +29,7 @@ import java.util.UUID;
 /** A real ServerPlayer with no client: vanilla knockback, animations, combat and tracking all apply. */
 public final class BotPlayer extends ServerPlayer {
     public BotBrain brain;
-    public String botName;
+    public String botName, kitName;
     public Location home;
     public List<ProfileProperty> skin;
 
@@ -59,9 +59,17 @@ public final class BotPlayer extends ServerPlayer {
         if (isAlive() && brain != null) brain.tick();    // sets zza/xxa/jump/yaw/pitch
         try { super.tick(); doTick(); } catch (NullPointerException ignored) {}
         // A server-side player never updates its own fall distance (vanilla trusts the client for that).
-        // Without this: no crits, no mace smash, no fall damage.
+        // Without it there are no crits, no mace smash and no fall damage. We call vanilla's check, and if it
+        // did not track the fall (fallDistance unchanged), we track it by hand.
         if (isAlive()) {
-            if (hasLast) { try { doCheckFallDamage(getX() - lx, getY() - ly, getZ() - lz, onGround()); } catch (RuntimeException ignored) {} }
+            if (hasLast) {
+                float before = (float) fallDistance;
+                try { doCheckFallDamage(getX() - lx, getY() - ly, getZ() - lz, onGround()); } catch (RuntimeException ignored) {}
+                double dy = getY() - ly;
+                if (!onGround()) { if (dy < 0 && (float) fallDistance == before) fallDistance += -dy; }
+                else if (fallDistance > 0 && (float) fallDistance == before) fallDistance = 0;
+                if (isInWater() || onClimbable()) fallDistance = 0;
+            }
             lx = getX(); ly = getY(); lz = getZ(); hasLast = true;
         }
     }

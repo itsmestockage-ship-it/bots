@@ -1,6 +1,4 @@
-# Bots configuration
-allow-block-edit: true        # bots may dig and place blocks to reach their target
-bots-fight-each-other: false
+# Bots configuration. Feature toggles live under "settings:" and are easiest to change in the /bot menu.
 aggro-range: 24               # how far hostile bots notice players (blocks)
 # Bots pick a random skin from this list. Use any real Minecraft usernames. Needs internet access.
 skins:

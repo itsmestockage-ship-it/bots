@@ -1,12 +1,12 @@
 name: Bots
-version: 0.3.1
+version: 0.4.0
 main: me.bots.Bots
 api-version: '1.21'
 description: Human-like PvP bots with pathfinding, skill levels, personalities and a GUI
 commands:
   bot:
     description: Control bots (opens a menu when used with no arguments)
-    usage: /bot [gui|spawn|remove|list|set|walk|fight|teach|style]
+    usage: /bot [gui|spawn|remove|clear|list|set|walk|kit|toggle|debug|pause|teach|style]
     permission: bots.admin
 permissions:
   bots.admin:

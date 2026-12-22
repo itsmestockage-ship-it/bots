@@ -1,12 +1,15 @@
 package me.bots;
 
+import io.papermc.paper.event.player.AsyncChatEvent;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.phys.Vec3;
-import org.bukkit.enchantments.Enchantment;
 import org.bukkit.*;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
+import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
 import org.bukkit.event.EventHandler;
@@ -28,9 +31,9 @@ public final class Bots extends JavaPlugin implements Listener {
     public static final Map<String, BotPlayer> BOTS = new LinkedHashMap<>();
     public static final Map<UUID, Integer> SWINGS = new ConcurrentHashMap<>();
     public static final Map<UUID, Recorder> RECORDERS = new HashMap<>();
-    public static boolean fightBots, allowBlockEdit = true;
+    public static final Set<UUID> KIT_PROMPTS = ConcurrentHashMap.newKeySet();
     public static double aggro = 24;
-    public static List<String> skinNames = List.of("jeb_", "Dinnerbone", "Notch", "Grumm", "Searge", "slicedlime", "Herobrine", "Dream", "Sapnap", "GeorgeNotFound", "Skeppy", "Philza", "Tubbo_", "Ranboo");
+    public static List<String> skinNames = List.of("jeb_", "Dinnerbone", "Notch", "Grumm", "Searge", "slicedlime");
     public File styleDir;
 
     private static final String[] A = {"Shadow", "Pixel", "Frost", "Ghost", "Nova", "Blaze", "Cobalt", "Mystic", "Turbo", "Zen", "Lunar", "Toxic", "Rift", "Sky"};
@@ -38,14 +41,14 @@ public final class Bots extends JavaPlugin implements Listener {
 
     /** What to spawn. A null field means "pick randomly for each bot". */
     public static final class SpawnReq {
-        public Skill skill; public Gear gear; public Kind kind; public Disposition disp; public String skin, botName, cloneFrom; public int count = 1;
+        public Skill skill; public Gear gear; public Kind kind; public Disposition disp;
+        public String skin, botName, cloneFrom, kitName; public int count = 1;
     }
 
     @Override public void onEnable() {
         I = this;
         saveDefaultConfig();
-        fightBots = getConfig().getBoolean("bots-fight-each-other", false);
-        allowBlockEdit = getConfig().getBoolean("allow-block-edit", true);
+        Settings.load(getConfig());
         aggro = getConfig().getDouble("aggro-range", 24);
         List<String> sk = getConfig().getStringList("skins");
         if (!sk.isEmpty()) skinNames = sk;
@@ -59,6 +62,9 @@ public final class Bots extends JavaPlugin implements Listener {
 
     public static boolean isBot(Player p) { return ((CraftPlayer) p).getHandle() instanceof BotPlayer; }
     public static BotPlayer bot(Player p) { return isBot(p) ? (BotPlayer) ((CraftPlayer) p).getHandle() : null; }
+    public static void debug(String msg) {
+        for (Player p : Bukkit.getOnlinePlayers()) if (!isBot(p) && p.hasPermission("bots.admin")) p.sendMessage("[Bots] " + msg);
+    }
 
     // ---------- spawning ----------
     public static void spawn(Location base, SpawnReq r) {
@@ -69,30 +75,43 @@ public final class Bots extends JavaPlugin implements Listener {
             Kind k = r.kind != null ? r.kind : Kind.random(rnd);
             Disposition d = r.disp != null ? r.disp : Disposition.random(rnd);
             Player src = r.cloneFrom != null ? Bukkit.getPlayerExact(r.cloneFrom) : null;
-            if (src != null) { k = r.kind != null ? r.kind : Kits.inferKind(src); }
+            if (src != null && r.kind == null) k = Kits.inferKind(src);
             Location loc = base.clone().add((rnd.nextDouble() - 0.5) * 3, 0, (rnd.nextDouble() - 0.5) * 3);
             if (!loc.getBlock().isPassable()) loc = base.clone();
             String name = r.botName != null ? r.botName : uniqueName(rnd);
             if (BOTS.containsKey(name.toLowerCase()) || Bukkit.getPlayerExact(name) != null) name = uniqueName(rnd);
             String skin = r.skin != null ? r.skin : skinNames.get(rnd.nextInt(skinNames.size()));
             final Location fl = loc; final String fn = name; final Skill fs = s; final Gear fg = g; final Kind fk = k; final Disposition fd = d;
-            final String cloneName = src != null ? src.getName() : null;
+            final String cloneName = src != null ? src.getName() : null; final String kit = r.kitName;
             BOTS.put(name.toLowerCase(), null);   // reserve the name while the skin loads
-            SkinPool.get(skin, props -> create(fn, fl, props, fs, fg, fk, fd, cloneName));
+            SkinPool.get(skin, props -> create(fn, fl, props, fs, fg, fk, fd, cloneName, kit));
         }
     }
     private static void create(String name, Location loc, List<com.destroystokyo.paper.profile.ProfileProperty> skin,
-                               Skill s, Gear g, Kind k, Disposition d) { create(name, loc, skin, s, g, k, d, null); }
-    private static void create(String name, Location loc, List<com.destroystokyo.paper.profile.ProfileProperty> skin,
-                               Skill s, Gear g, Kind k, Disposition d, String cloneName) {
+                               Skill s, Gear g, Kind k, Disposition d, String cloneName, String kitName) {
         BotPlayer b = BotPlayer.create(name, loc, skin);
         Player p = b.getBukkitEntity();
         p.setGameMode(GameMode.SURVIVAL); p.teleport(loc);
-        b.botName = name; b.home = loc; b.skin = skin;
-        b.brain = new BotBrain(b, s, g, k, d, Personality.random(new Random(), s));
+        b.botName = name; b.home = loc; b.skin = skin; b.kitName = kitName;
+        BotBrain br = new BotBrain(b, s, g, k, d, Personality.random(new Random(), s));
+        b.brain = br;
         Player src = cloneName != null ? Bukkit.getPlayerExact(cloneName) : null;
-        if (src != null) Kits.cloneFrom(src, p); else Kits.give(p, k, g, s);
+        Map<Integer, org.bukkit.inventory.ItemStack> kit = kitName != null ? KitStore.get(kitName) : null;
+        if (src != null) Kits.cloneFrom(src, p);
+        else if (kit != null) { KitStore.apply(p, kit); br.kind = Kits.inferKindFromHotbar(p); }
+        else Kits.give(p, k, g, s);
+        if (Settings.on("spawn-protection")) {
+            p.setInvulnerable(true);
+            I.getServer().getScheduler().runTaskLater(I, () -> p.setInvulnerable(false), 60L);
+        }
         BOTS.put(name.toLowerCase(), b);
+    }
+    public static void equip(BotPlayer b, String kitName) {
+        Map<Integer, org.bukkit.inventory.ItemStack> kit = KitStore.get(kitName);
+        if (kit == null) return;
+        KitStore.apply(b.getBukkitEntity(), kit);
+        b.brain.kind = Kits.inferKindFromHotbar(b.getBukkitEntity());
+        b.kitName = kitName;
     }
     public static void remove(BotPlayer b) {
         BOTS.remove(b.botName.toLowerCase());
@@ -118,12 +137,15 @@ public final class Bots extends JavaPlugin implements Listener {
         BotPlayer b = bot(v); if (b == null || b.brain == null) return;
         Entity d = e.getDamager();
         if (d instanceof Projectile pr && pr.getShooter() instanceof Entity s) d = s;
-        if (d instanceof org.bukkit.entity.LivingEntity a && a != v) b.brain.provoke(a);
+        if (d instanceof LivingEntity a && a != v) b.brain.provoke(a);
     }
-    /**
-     * Vanilla wipes a player victim's server-side knockback after a player-vs-player hit (it trusts the victim's
-     * client to move). Bots have no client, so we re-apply the knockback ourselves one tick later.
-     */
+    /** Combat debug: shows real damage and crit flags of bot hits to ops. */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onBotHit(EntityDamageByEntityEvent e) {
+        if (!Settings.on("debug") || !(e.getDamager() instanceof Player a) || !isBot(a)) return;
+        debug(String.format("%s hit %s: damage=%.1f crit=%b", a.getName(), e.getEntity().getName(), e.getFinalDamage(), e.isCritical()));
+    }
+    /** Vanilla wipes a player victim's server-side knockback after a player-vs-player hit; re-apply it for bots. */
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onKnockback(EntityDamageByEntityEvent e) {
         if (!(e.getEntity() instanceof Player v) || !(e.getDamager() instanceof Player a)) return;
@@ -132,7 +154,7 @@ public final class Bots extends JavaPlugin implements Listener {
         double dx = v.getLocation().getX() - a.getLocation().getX(), dz = v.getLocation().getZ() - a.getLocation().getZ();
         double len = Math.hypot(dx, dz);
         if (len < 1e-3) { dx = Math.random() - 0.5; dz = Math.random() - 0.5; len = Math.hypot(dx, dz); }
-        double ax = dx / len, az = dz / len;                                   // direction away from the attacker
+        double ax = dx / len, az = dz / len;
         boolean charged = a.getAttackCooldown() > 0.9f;
         double extra = (a.isSprinting() && charged ? 0.5 : 0) + a.getInventory().getItemInMainHand().getEnchantmentLevel(Enchantment.KNOCKBACK) * 0.5;
         double yaw = Math.toRadians(a.getLocation().getYaw());
@@ -145,14 +167,31 @@ public final class Bots extends JavaPlugin implements Listener {
             b.hurtMarked = true;
         });
     }
-    @EventHandler public void onDeath(PlayerDeathEvent e) {
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onDeath(PlayerDeathEvent e) {
         BotPlayer b = bot(e.getPlayer()); if (b == null || b.brain == null) return;
-        e.deathMessage(null); e.getDrops().clear(); e.setDroppedExp(0);
-        BotBrain br = b.brain; String name = b.botName; Location home = b.home; var skin = b.skin;
+        if (!Settings.on("death-messages")) e.deathMessage(null);
+        if (!Settings.on("drop-on-death")) { e.setKeepInventory(true); e.setKeepLevel(true); e.getDrops().clear(); e.setDroppedExp(0); }
+        BotBrain br = b.brain; String name = b.botName; Location home = b.home; var skin = b.skin; String kit = b.kitName;
         getServer().getScheduler().runTaskLater(this, () -> {
             remove(b);
+            if (Settings.on("death-ban")) return;            // death ban: this bot stays dead
             BOTS.put(name.toLowerCase(), null);
-            create(name, home, skin, br.skill, br.gear, br.kind, br.disp);
-        }, 40L);
+            create(name, home, skin, br.skill, br.gear, br.kind, br.disp, null, kit);
+        }, 25L);
+    }
+    /** Typing a kit name in chat after clicking "save my inventory as a kit" in the menu. */
+    @EventHandler
+    public void onChat(AsyncChatEvent e) {
+        if (!KIT_PROMPTS.remove(e.getPlayer().getUniqueId())) return;
+        e.setCancelled(true);
+        String name = PlainTextComponentSerializer.plainText().serialize(e.message()).trim();
+        Player p = e.getPlayer();
+        getServer().getScheduler().runTask(this, () -> {
+            if (name.equalsIgnoreCase("cancel")) { p.sendMessage("Cancelled."); return; }
+            boolean ok = KitStore.save(name, p);
+            p.sendMessage(ok ? "Saved kit '" + KitStore.clean(name) + "'." : "Could not save that kit (invalid name, or it is a built-in kit).");
+            Menus.openKits(p, "browse");
+        });
     }
 }

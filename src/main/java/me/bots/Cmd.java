@@ -10,7 +10,7 @@ import java.io.File;
 import java.util.*;
 
 public final class Cmd implements CommandExecutor, TabCompleter {
-    private static final List<String> SUB = List.of("gui", "spawn", "remove", "list", "set", "walk", "fight", "teach", "style");
+    private static final List<String> SUB = List.of("gui", "spawn", "remove", "clear", "list", "set", "walk", "kit", "toggle", "fight", "debug", "pause", "teach", "style");
     private static final List<String> FIELDS = List.of("skill", "gear", "kit", "disposition", "walk");
 
     static <E extends Enum<E>> E parse(Class<E> c, String s) {
@@ -28,6 +28,7 @@ public final class Cmd implements CommandExecutor, TabCompleter {
         else { BotPlayer b = Bots.BOTS.get(n.toLowerCase()); if (b != null) out.add(b); }
         return out;
     }
+    private static List<String> botNames() { List<String> l = new ArrayList<>(); for (BotPlayer b : Bots.BOTS.values()) if (b != null) l.add(b.botName); return l; }
 
     @Override public boolean onCommand(CommandSender snd, Command c, String l, String[] a) {
         Player me = snd instanceof Player p ? p : null;
@@ -43,12 +44,17 @@ public final class Cmd implements CommandExecutor, TabCompleter {
                     String t = a[i];
                     if (t.equalsIgnoreCase("random")) continue;
                     if (t.toLowerCase().startsWith("skin:")) { r.skin = t.substring(5); continue; }
+                    if (t.toLowerCase().startsWith("name:")) { r.botName = t.substring(5); continue; }
+                    if (t.toLowerCase().startsWith("kit:")) {
+                        String kn = KitStore.clean(t.substring(4));
+                        if (KitStore.get(kn) == null) { snd.sendMessage("No kit named '" + kn + "'. Try /bot kit list"); return true; }
+                        r.kitName = kn; continue;
+                    }
                     try { r.count = Integer.parseInt(t); continue; } catch (NumberFormatException ignored) {}
                     Skill s = parse(Skill.class, t); if (s != null) { r.skill = s; continue; }
                     Gear g = parse(Gear.class, t); if (g != null) { r.gear = g; continue; }
                     Kind k = parse(Kind.class, t); if (k != null) { r.kind = k; continue; }
                     Disposition d = parse(Disposition.class, t); if (d != null) { r.disp = d; continue; }
-                    if (t.toLowerCase().startsWith("name:")) { r.botName = t.substring(5); continue; }
                     if (t.matches("[A-Za-z0-9_]{3,16}")) {   // a player name: spawn a bot that looks like them
                         r.skin = t;
                         if (Bukkit.getPlayerExact(t) != null) { r.cloneFrom = t; r.botName = (t.length() > 11 ? t.substring(0, 11) : t) + "_bot"; }
@@ -64,6 +70,7 @@ public final class Cmd implements CommandExecutor, TabCompleter {
                 if (a.length < 2) { snd.sendMessage("/bot remove <name|all>"); return true; }
                 for (BotPlayer b : targets(a[1])) Bots.remove(b);
             }
+            case "clear" -> { for (BotPlayer b : targets("all")) Bots.remove(b); snd.sendMessage("Removed all bots."); }
             case "list" -> {
                 StringBuilder sb = new StringBuilder("Bots: ");
                 for (BotPlayer b : Bots.BOTS.values()) if (b != null)
@@ -81,17 +88,49 @@ public final class Cmd implements CommandExecutor, TabCompleter {
                     switch (field) {
                         case "skill" -> { Skill s = parse(Skill.class, val); if (s == null) return bad(snd, val); br.skill = s; Kits.give(b.getBukkitEntity(), br.kind, br.gear, br.skill); }
                         case "gear" -> { Gear g = parse(Gear.class, val); if (g == null) return bad(snd, val); br.gear = g; Kits.give(b.getBukkitEntity(), br.kind, br.gear, br.skill); }
-                        case "kit" -> { Kind k = parse(Kind.class, val); if (k == null) return bad(snd, val); br.kind = k; Kits.give(b.getBukkitEntity(), br.kind, br.gear, br.skill); }
+                        case "kit" -> {
+                            Kind k = parse(Kind.class, val);
+                            if (k != null) { br.kind = k; Kits.give(b.getBukkitEntity(), br.kind, br.gear, br.skill); }
+                            else if (KitStore.get(val) != null) Bots.equip(b, KitStore.clean(val));
+                            else return bad(snd, val);
+                        }
                         case "disposition" -> { Disposition d = parse(Disposition.class, val); if (d == null) return bad(snd, val); br.disp = d; }
                         case "walk" -> br.walk = !val.equalsIgnoreCase("off");
                         default -> { return bad(snd, field); }
                     }
                 }
             }
-            case "fight" -> {
-                Bots.fightBots = a.length < 2 || !a[1].equalsIgnoreCase("off");
-                snd.sendMessage("Bots fight each other: " + Bots.fightBots);
+            case "kit" -> {
+                if (a.length < 2) { snd.sendMessage("/bot kit <list|save|delete|give> ..."); return true; }
+                switch (a[1].toLowerCase()) {
+                    case "list" -> snd.sendMessage("Kits: " + String.join(", ", KitStore.names()));
+                    case "save" -> {
+                        if (me == null || a.length < 3) { snd.sendMessage("/bot kit save <name>  (saves your current inventory)"); return true; }
+                        snd.sendMessage(KitStore.save(a[2], me) ? "Saved kit '" + KitStore.clean(a[2]) + "'." : "Could not save (invalid name or built-in kit).");
+                    }
+                    case "delete" -> {
+                        if (a.length < 3) return true;
+                        snd.sendMessage(KitStore.delete(a[2]) ? "Deleted." : "Could not delete (built-in or not found).");
+                    }
+                    case "give" -> {
+                        if (a.length < 3) { snd.sendMessage("/bot kit give <kit> [me|all|botname]"); return true; }
+                        Map<Integer, org.bukkit.inventory.ItemStack> kit = KitStore.get(a[2]);
+                        if (kit == null) { snd.sendMessage("No such kit."); return true; }
+                        String who = a.length > 3 ? a[3] : "me";
+                        if (who.equalsIgnoreCase("me")) { if (me != null) { KitStore.apply(me, kit); snd.sendMessage("Equipped."); } }
+                        else for (BotPlayer b : targets(who)) Bots.equip(b, KitStore.clean(a[2]));
+                    }
+                    default -> snd.sendMessage("/bot kit <list|save|delete|give> ...");
+                }
             }
+            case "toggle" -> {
+                if (a.length < 2 || !Settings.ALL.containsKey(a[1].toLowerCase())) { snd.sendMessage("Settings: " + String.join(", ", Settings.ALL.keySet())); return true; }
+                boolean v = Settings.toggle(a[1].toLowerCase());
+                snd.sendMessage(Settings.ALL.get(a[1].toLowerCase()).name + ": " + (v ? "ON" : "OFF"));
+            }
+            case "fight" -> { Settings.ALL.get("fight-bots").value = a.length < 2 || !a[1].equalsIgnoreCase("off"); snd.sendMessage("Bots fight each other: " + Settings.on("fight-bots")); }
+            case "debug" -> snd.sendMessage("Combat debug: " + (Settings.toggle("debug") ? "ON" : "OFF"));
+            case "pause" -> snd.sendMessage("Bots paused: " + (Settings.toggle("paused") ? "YES" : "NO"));
             case "teach" -> {
                 if (me == null || a.length < 2) return true;
                 if (a[1].equalsIgnoreCase("start") && a.length > 2) {
@@ -101,9 +140,7 @@ public final class Cmd implements CommandExecutor, TabCompleter {
                     Recorder r = Bots.RECORDERS.remove(me.getUniqueId()); if (r == null) return true; r.stop();
                     try { r.style.save(new File(Bots.I.styleDir, r.name + ".json")); snd.sendMessage("Saved style '" + r.name + "' (" + r.style.samples.size() + " ticks). Use /bot style all " + r.name); }
                     catch (Exception ex) { snd.sendMessage("Save failed: " + ex.getMessage()); }
-                } else if (a[1].equalsIgnoreCase("list")) {
-                    snd.sendMessage("Styles: " + String.join(", ", styleNames()));
-                }
+                } else if (a[1].equalsIgnoreCase("list")) snd.sendMessage("Styles: " + String.join(", ", styleNames()));
             }
             case "style" -> {
                 if (a.length < 3) { snd.sendMessage("/bot style <name|all> <style|none>"); return true; }
@@ -135,26 +172,33 @@ public final class Cmd implements CommandExecutor, TabCompleter {
         else switch (sub) {
             case "spawn" -> {
                 out.addAll(List.of("1", "2", "3", "5", "10", "random", "skin:", "name:"));
+                for (String k : KitStore.names()) out.add("kit:" + k);
                 for (Player op : Bukkit.getOnlinePlayers()) if (!Bots.isBot(op)) out.add(op.getName());
                 out.addAll(names(Skill.class)); out.addAll(names(Gear.class)); out.addAll(names(Kind.class)); out.addAll(names(Disposition.class));
             }
             case "remove", "walk", "style" -> {
-                if (a.length == 2) { out.add("all"); for (BotPlayer b : Bots.BOTS.values()) if (b != null) out.add(b.botName); }
+                if (a.length == 2) { out.add("all"); out.addAll(botNames()); }
                 else if (sub.equals("walk")) out.addAll(List.of("on", "off"));
                 else if (sub.equals("style")) { out.add("none"); out.addAll(styleNames()); }
             }
             case "set" -> {
-                if (a.length == 2) { out.add("all"); for (BotPlayer b : Bots.BOTS.values()) if (b != null) out.add(b.botName); }
+                if (a.length == 2) { out.add("all"); out.addAll(botNames()); }
                 else if (a.length == 3) out.addAll(FIELDS);
                 else if (a.length == 4) switch (a[2].toLowerCase()) {
                     case "skill" -> out.addAll(names(Skill.class));
                     case "gear" -> out.addAll(names(Gear.class));
-                    case "kit" -> out.addAll(names(Kind.class));
+                    case "kit" -> { out.addAll(names(Kind.class)); out.addAll(KitStore.names()); }
                     case "disposition" -> out.addAll(names(Disposition.class));
                     case "walk" -> out.addAll(List.of("on", "off"));
                     default -> {}
                 }
             }
+            case "kit" -> {
+                if (a.length == 2) out.addAll(List.of("list", "save", "delete", "give"));
+                else if (a.length == 3 && (a[1].equalsIgnoreCase("give") || a[1].equalsIgnoreCase("delete"))) out.addAll(KitStore.names());
+                else if (a.length == 4 && a[1].equalsIgnoreCase("give")) { out.add("me"); out.add("all"); out.addAll(botNames()); }
+            }
+            case "toggle" -> { if (a.length == 2) out.addAll(Settings.ALL.keySet()); }
             case "fight" -> out.addAll(List.of("on", "off"));
             case "teach" -> { if (a.length == 2) out.addAll(List.of("start", "stop", "list")); }
             default -> {}

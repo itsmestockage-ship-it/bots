@@ -9,9 +9,9 @@ import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
-/** Lets a bot dig and place blocks to reach its target: pillar up, tunnel through walls, dig down. */
+/** Lets a bot dig and place blocks: pillar up, tunnel through walls, dig down, chop trees. Always shows the swing + crack animation. */
 final class Builder {
-    private static final Material[] BLOCKS = {Material.COBBLESTONE, Material.DIRT, Material.STONE, Material.NETHERRACK, Material.OAK_PLANKS, Material.COBBLED_DEEPSLATE};
+    private static final Material[] BLOCKS = {Material.COBBLESTONE, Material.DIRT, Material.STONE, Material.NETHERRACK, Material.OAK_PLANKS, Material.COBBLED_DEEPSLATE, Material.SPRUCE_PLANKS, Material.BIRCH_PLANKS};
     private final BotPlayer bot; private final BotBrain brain;
     private BlockPos mining; private float progress; private int digTick, baseY = Integer.MIN_VALUE;
 
@@ -24,7 +24,7 @@ final class Builder {
 
     /** Returns true if the builder took control of the bot this tick. */
     boolean solve(Vec3 goal) {
-        if (!Bots.allowBlockEdit) return false;
+        if (!Settings.on("block-edit")) return false;
         Vec3 p = bot.position();
         double dy = goal.y - p.y, dh = Math.hypot(goal.x - p.x, goal.z - p.z);
         if (dy >= 1.8 && dh < 7) return pillar();
@@ -32,7 +32,7 @@ final class Builder {
         return tunnel(goal);
     }
 
-    private boolean pillar() {
+    boolean pillar() {
         Player me = bot.getBukkitEntity();
         if (pickBlock(me) == null) return false;
         BlockPos feet = bot.blockPosition();
@@ -42,13 +42,14 @@ final class Builder {
         brain.turnTo(bot.getYRot(), 90f, 90f, 0.6f);
         if (bot.onGround()) { baseY = feet.getY(); bot.setJumping(true); }
         else if (baseY != Integer.MIN_VALUE && bot.getY() >= baseY + 1.0) {
-            place(new BlockPos(feet.getX(), baseY, feet.getZ()));
+            placeBlock(new BlockPos(feet.getX(), baseY, feet.getZ()), pickBlock(me));
             baseY = Integer.MIN_VALUE;
         }
         return true;
     }
 
-    private boolean digDown() {
+    boolean digDown() {
+        if (!Settings.on("block-edit")) return false;
         ServerLevel level = bot.serverLevel();
         BlockPos below = bot.blockPosition().below();
         if (!level.getBlockState(below.below()).getFluidState().isEmpty()) return false;   // don't dig into lava or water
@@ -71,7 +72,9 @@ final class Builder {
         return true;
     }
 
-    /** Breaks one block over several ticks like a player would. Returns false if it can't be broken. */
+    /** Breaks one block over several ticks (used for chopping too). Returns false if it can't be broken. */
+    boolean mineBlock(BlockPos pos) { return mine(pos); }
+
     private boolean mine(BlockPos pos) {
         ServerLevel level = bot.serverLevel();
         BlockState st = level.getBlockState(pos);
@@ -86,7 +89,6 @@ final class Builder {
             bot.gameMode.destroyBlock(pos);
             level.destroyBlockProgress(bot.getId(), pos, -1);
             mining = null; progress = 0;
-            bot.getBukkitEntity().getInventory().setHeldItemSlot(0);
         }
         return true;
     }
@@ -101,20 +103,26 @@ final class Builder {
         if (slot >= 0) bot.getBukkitEntity().getInventory().setHeldItemSlot(slot);
     }
 
-    private Material pickBlock(Player me) {
+    Material pickBlock(Player me) {
         for (Material m : BLOCKS) if (me.getInventory().contains(m)) return m;
         return null;
     }
 
-    private void place(BlockPos pos) {
+    /** Places a specific block (cobweb, cobblestone...) with a swing and the place sound. */
+    boolean placeMat(BlockPos pos, Material m) {
         Player me = bot.getBukkitEntity();
-        Material m = pickBlock(me);
-        if (m == null) return;
+        if (m == null || !me.getInventory().contains(m)) return false;
+        return placeBlock(pos, m);
+    }
+    private boolean placeBlock(BlockPos pos, Material m) {
+        if (m == null) return false;
+        Player me = bot.getBukkitEntity();
         org.bukkit.block.Block b = me.getWorld().getBlockAt(pos.getX(), pos.getY(), pos.getZ());
-        if (!(b.isEmpty() || b.isLiquid() || b.isReplaceable())) return;
+        if (!(b.isEmpty() || b.isLiquid() || b.isReplaceable())) return false;
         me.getInventory().removeItem(new ItemStack(m, 1));
         b.setType(m);
         bot.swing(InteractionHand.MAIN_HAND);
         me.getWorld().playSound(b.getLocation(), b.getBlockData().getSoundGroup().getPlaceSound(), 1f, 0.8f);
+        return true;
     }
 }
