@@ -1,5 +1,6 @@
 package me.bots;
 
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.command.*;
 import org.bukkit.entity.Player;
@@ -47,6 +48,13 @@ public final class Cmd implements CommandExecutor, TabCompleter {
                     Gear g = parse(Gear.class, t); if (g != null) { r.gear = g; continue; }
                     Kind k = parse(Kind.class, t); if (k != null) { r.kind = k; continue; }
                     Disposition d = parse(Disposition.class, t); if (d != null) { r.disp = d; continue; }
+                    if (t.toLowerCase().startsWith("name:")) { r.botName = t.substring(5); continue; }
+                    if (t.matches("[A-Za-z0-9_]{3,16}")) {   // a player name: spawn a bot that looks like them
+                        r.skin = t;
+                        if (Bukkit.getPlayerExact(t) != null) { r.cloneFrom = t; r.botName = (t.length() > 11 ? t.substring(0, 11) : t) + "_bot"; }
+                        else r.botName = t;
+                        continue;
+                    }
                     snd.sendMessage("Unknown option: " + t);
                 }
                 Bots.spawn(spawnPoint(me), r);
@@ -126,7 +134,8 @@ public final class Cmd implements CommandExecutor, TabCompleter {
         if (a.length == 1) out.addAll(SUB);
         else switch (sub) {
             case "spawn" -> {
-                out.addAll(List.of("1", "2", "3", "5", "10", "random", "skin:"));
+                out.addAll(List.of("1", "2", "3", "5", "10", "random", "skin:", "name:"));
+                for (Player op : Bukkit.getOnlinePlayers()) if (!Bots.isBot(op)) out.add(op.getName());
                 out.addAll(names(Skill.class)); out.addAll(names(Gear.class)); out.addAll(names(Kind.class)); out.addAll(names(Disposition.class));
             }
             case "remove", "walk", "style" -> {

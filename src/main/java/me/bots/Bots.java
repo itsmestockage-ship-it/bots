@@ -1,12 +1,16 @@
 package me.bots;
 
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.phys.Vec3;
+import org.bukkit.enchantments.Enchantment;
 import org.bukkit.*;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
@@ -26,7 +30,7 @@ public final class Bots extends JavaPlugin implements Listener {
     public static final Map<UUID, Recorder> RECORDERS = new HashMap<>();
     public static boolean fightBots, allowBlockEdit = true;
     public static double aggro = 24;
-    public static List<String> skinNames = List.of("jeb_", "Dinnerbone", "Notch", "Grumm", "Searge", "slicedlime");
+    public static List<String> skinNames = List.of("jeb_", "Dinnerbone", "Notch", "Grumm", "Searge", "slicedlime", "Herobrine", "Dream", "Sapnap", "GeorgeNotFound", "Skeppy", "Philza", "Tubbo_", "Ranboo");
     public File styleDir;
 
     private static final String[] A = {"Shadow", "Pixel", "Frost", "Ghost", "Nova", "Blaze", "Cobalt", "Mystic", "Turbo", "Zen", "Lunar", "Toxic", "Rift", "Sky"};
@@ -34,7 +38,7 @@ public final class Bots extends JavaPlugin implements Listener {
 
     /** What to spawn. A null field means "pick randomly for each bot". */
     public static final class SpawnReq {
-        public Skill skill; public Gear gear; public Kind kind; public Disposition disp; public String skin; public int count = 1;
+        public Skill skill; public Gear gear; public Kind kind; public Disposition disp; public String skin, botName, cloneFrom; public int count = 1;
     }
 
     @Override public void onEnable() {
@@ -64,23 +68,30 @@ public final class Bots extends JavaPlugin implements Listener {
             Gear g = r.gear != null ? r.gear : Gear.randomFor(s, rnd);
             Kind k = r.kind != null ? r.kind : Kind.random(rnd);
             Disposition d = r.disp != null ? r.disp : Disposition.random(rnd);
+            Player src = r.cloneFrom != null ? Bukkit.getPlayerExact(r.cloneFrom) : null;
+            if (src != null) { k = r.kind != null ? r.kind : Kits.inferKind(src); }
             Location loc = base.clone().add((rnd.nextDouble() - 0.5) * 3, 0, (rnd.nextDouble() - 0.5) * 3);
             if (!loc.getBlock().isPassable()) loc = base.clone();
-            String name = uniqueName(rnd);
+            String name = r.botName != null ? r.botName : uniqueName(rnd);
+            if (BOTS.containsKey(name.toLowerCase()) || Bukkit.getPlayerExact(name) != null) name = uniqueName(rnd);
             String skin = r.skin != null ? r.skin : skinNames.get(rnd.nextInt(skinNames.size()));
-            final Location fl = loc;
+            final Location fl = loc; final String fn = name; final Skill fs = s; final Gear fg = g; final Kind fk = k; final Disposition fd = d;
+            final String cloneName = src != null ? src.getName() : null;
             BOTS.put(name.toLowerCase(), null);   // reserve the name while the skin loads
-            SkinPool.get(skin, props -> create(name, fl, props, s, g, k, d));
+            SkinPool.get(skin, props -> create(fn, fl, props, fs, fg, fk, fd, cloneName));
         }
     }
     private static void create(String name, Location loc, List<com.destroystokyo.paper.profile.ProfileProperty> skin,
-                               Skill s, Gear g, Kind k, Disposition d) {
+                               Skill s, Gear g, Kind k, Disposition d) { create(name, loc, skin, s, g, k, d, null); }
+    private static void create(String name, Location loc, List<com.destroystokyo.paper.profile.ProfileProperty> skin,
+                               Skill s, Gear g, Kind k, Disposition d, String cloneName) {
         BotPlayer b = BotPlayer.create(name, loc, skin);
         Player p = b.getBukkitEntity();
         p.setGameMode(GameMode.SURVIVAL); p.teleport(loc);
         b.botName = name; b.home = loc; b.skin = skin;
         b.brain = new BotBrain(b, s, g, k, d, Personality.random(new Random(), s));
-        Kits.give(p, k, g, s);
+        Player src = cloneName != null ? Bukkit.getPlayerExact(cloneName) : null;
+        if (src != null) Kits.cloneFrom(src, p); else Kits.give(p, k, g, s);
         BOTS.put(name.toLowerCase(), b);
     }
     public static void remove(BotPlayer b) {
@@ -107,7 +118,32 @@ public final class Bots extends JavaPlugin implements Listener {
         BotPlayer b = bot(v); if (b == null || b.brain == null) return;
         Entity d = e.getDamager();
         if (d instanceof Projectile pr && pr.getShooter() instanceof Entity s) d = s;
-        if (d instanceof Player a && a != v) b.brain.provoke(a);
+        if (d instanceof org.bukkit.entity.LivingEntity a && a != v) b.brain.provoke(a);
+    }
+    /**
+     * Vanilla wipes a player victim's server-side knockback after a player-vs-player hit (it trusts the victim's
+     * client to move). Bots have no client, so we re-apply the knockback ourselves one tick later.
+     */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onKnockback(EntityDamageByEntityEvent e) {
+        if (!(e.getEntity() instanceof Player v) || !(e.getDamager() instanceof Player a)) return;
+        BotPlayer b = bot(v);
+        if (b == null || e.getFinalDamage() <= 0) return;
+        double dx = v.getLocation().getX() - a.getLocation().getX(), dz = v.getLocation().getZ() - a.getLocation().getZ();
+        double len = Math.hypot(dx, dz);
+        if (len < 1e-3) { dx = Math.random() - 0.5; dz = Math.random() - 0.5; len = Math.hypot(dx, dz); }
+        double ax = dx / len, az = dz / len;                                   // direction away from the attacker
+        boolean charged = a.getAttackCooldown() > 0.9f;
+        double extra = (a.isSprinting() && charged ? 0.5 : 0) + a.getInventory().getItemInMainHand().getEnchantmentLevel(Enchantment.KNOCKBACK) * 0.5;
+        double yaw = Math.toRadians(a.getLocation().getYaw());
+        double resist = 1.0 - Math.min(1.0, b.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE));
+        final double px = (ax * 0.4 + -Math.sin(yaw) * extra) * resist, pz = (az * 0.4 + Math.cos(yaw) * extra) * resist;
+        final double lift = (0.4 + extra) * resist;
+        getServer().getScheduler().runTask(this, () -> {
+            Vec3 c = b.getDeltaMovement();
+            b.setDeltaMovement(c.x / 2 + px, b.onGround() ? Math.min(0.4, c.y / 2 + lift) : c.y, c.z / 2 + pz);
+            b.hurtMarked = true;
+        });
     }
     @EventHandler public void onDeath(PlayerDeathEvent e) {
         BotPlayer b = bot(e.getPlayer()); if (b == null || b.brain == null) return;

@@ -58,7 +58,14 @@ public final class BotPlayer extends ServerPlayer {
         }
         if (isAlive() && brain != null) brain.tick();    // sets zza/xxa/jump/yaw/pitch
         try { super.tick(); doTick(); } catch (NullPointerException ignored) {}
+        // A server-side player never updates its own fall distance (vanilla trusts the client for that).
+        // Without this: no crits, no mace smash, no fall damage.
+        if (isAlive()) {
+            if (hasLast) { try { doCheckFallDamage(getX() - lx, getY() - ly, getZ() - lz, onGround()); } catch (RuntimeException ignored) {} }
+            lx = getX(); ly = getY(); lz = getZ(); hasLast = true;
+        }
     }
+    private double lx, ly, lz; private boolean hasLast;
 
     /** Connection that swallows every outbound packet. */
     static final class FakeConnection extends Connection {

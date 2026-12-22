@@ -1,46 +1,136 @@
 package me.bots;
 
+import org.bukkit.Color;
 import org.bukkit.Material;
+import org.bukkit.Registry;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.inventory.meta.ArmorMeta;
+import org.bukkit.inventory.meta.Damageable;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.LeatherArmorMeta;
+import org.bukkit.inventory.meta.trim.ArmorTrim;
+import org.bukkit.inventory.meta.trim.TrimMaterial;
+import org.bukkit.inventory.meta.trim.TrimPattern;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+
+/** Builds a randomized loadout: mixed armor pieces, trims, enchants, worn gear, varied hotbars. */
 public final class Kits {
+    private static final String[] ARMOR = {"LEATHER", "GOLDEN", "CHAINMAIL", "IRON", "DIAMOND", "NETHERITE"};
+    private static final String[] WEAPON = {"WOODEN", "STONE", "GOLDEN", "IRON", "DIAMOND", "NETHERITE"};
+    private static final String[] PIECES = {"HELMET", "CHESTPLATE", "LEGGINGS", "BOOTS"};
+
+    private static int armorBase(Gear g) { return switch (g) { case NONE -> -1; case LEATHER -> 0; case IRON -> 3; case DIAMOND -> 4; case NETHERITE -> 5; }; }
+    private static int weaponBase(Gear g) { return switch (g) { case NONE -> 0; case LEATHER -> 1; case IRON -> 3; case DIAMOND -> 4; case NETHERITE -> 5; }; }
+
     public static void give(Player p, Kind k, Gear g, Skill s) {
+        Random r = new Random();
         PlayerInventory inv = p.getInventory();
         inv.clear();
-        boolean good = s == Skill.GOOD || s == Skill.PRO;
-        String weaponTier = switch (g) { case NONE -> "WOODEN"; case LEATHER -> "STONE"; case IRON -> "IRON"; case DIAMOND -> "DIAMOND"; case NETHERITE -> "NETHERITE"; };
-        if (g != Gear.NONE) {
-            String a = g.name();
-            inv.setHelmet(armor(a + "_HELMET", good));
-            inv.setChestplate(armor(a + "_CHESTPLATE", good));
-            inv.setLeggings(armor(a + "_LEGGINGS", good));
-            inv.setBoots(armor(a + "_BOOTS", good));
+        int sk = s.ordinal();   // 0..3
+
+        // ---- armor: every piece rolls on its own, so sets are mixed ----
+        TrimMaterial tm = null; TrimPattern tp = null;
+        if (r.nextDouble() < 0.30 + sk * 0.08) { tm = pick(Registry.TRIM_MATERIAL, r); tp = pick(Registry.TRIM_PATTERN, r); }
+        int base = armorBase(g);
+        for (int i = 0; i < 4; i++) {
+            int tier;
+            if (base < 0) { if (r.nextDouble() > 0.15) continue; tier = 0; }
+            else {
+                double x = r.nextDouble();
+                if (x < 0.06 && i != 1) continue;                       // sometimes a piece is missing (never the chestplate)
+                tier = base + (x < 0.55 ? 0 : x < 0.75 ? -1 : x < 0.85 ? 1 : -2 + r.nextInt(4));
+                tier = Math.max(0, Math.min(5, tier));
+            }
+            ItemStack piece = new ItemStack(Material.valueOf(ARMOR[tier] + "_" + PIECES[i]));
+            ItemMeta meta = piece.getItemMeta();
+            if (meta instanceof LeatherArmorMeta lm && r.nextBoolean()) lm.setColor(Color.fromRGB(r.nextInt(0xFFFFFF)));
+            if (meta instanceof ArmorMeta am && tm != null && r.nextDouble() < 0.8) am.setTrim(new ArmorTrim(tm, tp));
+            if (meta instanceof Damageable dm && s != Skill.PRO) dm.setDamage((int) (piece.getType().getMaxDurability() * r.nextDouble() * 0.55));
+            piece.setItemMeta(meta);
+            enchantArmor(piece, i, sk, r);
+            switch (i) { case 0 -> inv.setHelmet(piece); case 1 -> inv.setChestplate(piece); case 2 -> inv.setLeggings(piece); default -> inv.setBoots(piece); }
         }
+
+        // ---- weapons ----
+        int wb = weaponBase(g);
+        int wt = Math.max(0, Math.min(5, wb + (r.nextDouble() < 0.7 ? 0 : r.nextBoolean() ? -1 : 1)));
+        String tier = WEAPON[wt];
+        boolean second = r.nextDouble() < 0.25 + sk * 0.18;   // carry a second weapon (axe to break shields)
         switch (k) {
-            case SWORD -> inv.setItem(0, weapon(weaponTier + "_SWORD", good));
-            case AXE -> inv.setItem(0, weapon(weaponTier + "_AXE", good));
-            case ARCHER -> { inv.setItem(0, new ItemStack(Material.BOW)); inv.setItem(9, new ItemStack(Material.ARROW, 64)); }
-            case MACE -> { inv.setItem(0, new ItemStack(Material.MACE)); inv.setItem(1, new ItemStack(Material.WIND_CHARGE, 24)); }
+            case SWORD -> { inv.setItem(0, weapon(tier + "_SWORD", sk, r)); if (second) inv.setItem(1, weapon(tier + "_AXE", sk, r)); }
+            case AXE -> { inv.setItem(0, weapon(tier + "_AXE", sk, r)); if (second) inv.setItem(1, weapon(tier + "_SWORD", sk, r)); }
+            case ARCHER -> {
+                ItemStack bow = new ItemStack(Material.BOW);
+                if (sk >= 2 && r.nextBoolean()) bow.addUnsafeEnchantment(Enchantment.POWER, 1 + r.nextInt(4));
+                inv.setItem(0, bow); inv.setItem(1, weapon(tier + "_SWORD", sk, r)); inv.setItem(9, new ItemStack(Material.ARROW, 32 + r.nextInt(33)));
+            }
+            case MACE -> { inv.setItem(0, new ItemStack(Material.MACE)); if (second) inv.setItem(1, weapon(tier + "_AXE", sk, r)); inv.setItem(6, new ItemStack(Material.WIND_CHARGE, 8 + r.nextInt(17))); }
         }
-        if (k != Kind.ARCHER && g != Gear.NONE) inv.setItemInOffHand(new ItemStack(Material.SHIELD));
-        if (s != Skill.NOOB) inv.setItem(2, new ItemStack(Material.GOLDEN_APPLE, good ? 8 : 3));
-        if (s.pearls) inv.setItem(3, new ItemStack(Material.ENDER_PEARL, 8));
-        inv.setItem(4, new ItemStack(Material.valueOf((g == Gear.NONE ? "WOODEN" : g == Gear.NETHERITE ? "NETHERITE" : g == Gear.DIAMOND ? "DIAMOND" : "IRON") + "_PICKAXE")));
-        inv.setItem(5, new ItemStack(Material.COBBLESTONE, s == Skill.NOOB ? 12 : 64));
-        if (g.ordinal() >= Gear.IRON.ordinal()) inv.setItem(7, new ItemStack(Material.COOKED_BEEF, 16));
+
+        // ---- offhand ----
+        if (k != Kind.ARCHER && g != Gear.NONE) {
+            double x = r.nextDouble();
+            if (x < 0.68) inv.setItemInOffHand(new ItemStack(Material.SHIELD));
+            else if (x < 0.68 + (sk >= 2 ? 0.17 : 0.04)) inv.setItemInOffHand(new ItemStack(Material.TOTEM_OF_UNDYING));
+        }
+
+        // ---- supplies: noobs are often under-supplied, pros are stocked ----
+        if (s != Skill.NOOB || r.nextBoolean()) inv.setItem(2, new ItemStack(Material.GOLDEN_APPLE, sk == 0 ? 1 + r.nextInt(2) : sk == 1 ? 2 + r.nextInt(3) : 4 + r.nextInt(8)));
+        if (s.pearls || r.nextDouble() < 0.15) inv.setItem(3, new ItemStack(Material.ENDER_PEARL, 3 + r.nextInt(10)));
+        String[] picks = {"WOODEN", "STONE", "IRON", "DIAMOND"};
+        inv.setItem(4, new ItemStack(Material.valueOf(picks[Math.min(3, Math.max(0, wt - 1 + r.nextInt(2)))] + "_PICKAXE")));
+        Material[] blocks = {Material.COBBLESTONE, Material.DIRT, Material.OAK_PLANKS, Material.STONE, Material.NETHERRACK};
+        inv.setItem(5, new ItemStack(blocks[r.nextInt(blocks.length)], s == Skill.NOOB ? 8 + r.nextInt(16) : 32 + r.nextInt(33)));
+        Material[] foods = {Material.COOKED_BEEF, Material.COOKED_PORKCHOP, Material.BREAD, Material.COOKED_CHICKEN, Material.COOKED_MUTTON};
+        if (r.nextDouble() < 0.85) inv.setItem(7, new ItemStack(foods[r.nextInt(foods.length)], 8 + r.nextInt(17)));
+        if (sk >= 2) inv.setItem(8, new ItemStack(Material.WATER_BUCKET));
         inv.setHeldItemSlot(0);
     }
-    private static ItemStack armor(String m, boolean enchant) {
-        ItemStack i = new ItemStack(Material.valueOf(m));
-        if (enchant) i.addUnsafeEnchantment(Enchantment.PROTECTION, 3);
+
+    private static void enchantArmor(ItemStack i, int slot, int sk, Random r) {
+        if (sk == 0 && r.nextDouble() < 0.7) return;
+        int lvl = Math.max(1, Math.min(4, sk + 1 + r.nextInt(2) - (sk == 0 ? 1 : 0)));
+        double x = r.nextDouble();
+        Enchantment e = x < 0.70 ? Enchantment.PROTECTION : x < 0.80 ? Enchantment.BLAST_PROTECTION : x < 0.90 ? Enchantment.PROJECTILE_PROTECTION : Enchantment.FIRE_PROTECTION;
+        i.addUnsafeEnchantment(e, lvl);
+        if (sk >= 1 && r.nextBoolean()) i.addUnsafeEnchantment(Enchantment.UNBREAKING, 1 + r.nextInt(3));
+        if (slot == 3 && sk >= 1 && r.nextBoolean()) i.addUnsafeEnchantment(Enchantment.FEATHER_FALLING, 1 + r.nextInt(4));
+    }
+    private static ItemStack weapon(String mat, int sk, Random r) {
+        ItemStack i = new ItemStack(Material.valueOf(mat));
+        if (sk >= 1 && r.nextDouble() < 0.4 + sk * 0.2) i.addUnsafeEnchantment(Enchantment.SHARPNESS, Math.max(1, sk + r.nextInt(2)));
+        if (sk >= 2 && mat.endsWith("_SWORD") && r.nextDouble() < 0.25) i.addUnsafeEnchantment(Enchantment.FIRE_ASPECT, 1);
+        if (sk >= 2 && r.nextDouble() < 0.5) i.addUnsafeEnchantment(Enchantment.UNBREAKING, 1 + r.nextInt(3));
         return i;
     }
-    private static ItemStack weapon(String m, boolean enchant) {
-        ItemStack i = new ItemStack(Material.valueOf(m));
-        if (enchant) i.addUnsafeEnchantment(Enchantment.SHARPNESS, 3);
-        return i;
+    private static <T extends org.bukkit.Keyed> T pick(Registry<T> reg, Random r) {
+        List<T> l = new ArrayList<>();
+        reg.forEach(l::add);
+        return l.get(r.nextInt(l.size()));
+    }
+
+    /** Copies a real player's armor, hotbar and offhand onto a bot. */
+    public static void cloneFrom(Player src, Player bot) {
+        PlayerInventory a = src.getInventory(), b = bot.getInventory();
+        b.clear();
+        b.setArmorContents(clone(a.getArmorContents()));
+        for (int i = 0; i < 36; i++) { ItemStack it = a.getItem(i); if (it != null) b.setItem(i, it.clone()); }
+        b.setItemInOffHand(a.getItemInOffHand().clone());
+        b.setHeldItemSlot(0);
+    }
+    private static ItemStack[] clone(ItemStack[] in) {
+        ItemStack[] out = new ItemStack[in.length];
+        for (int i = 0; i < in.length; i++) out[i] = in[i] == null ? null : in[i].clone();
+        return out;
+    }
+    public static Kind inferKind(Player src) {
+        String n = src.getInventory().getItemInMainHand().getType().name();
+        return n.contains("AXE") && !n.contains("PICKAXE") ? Kind.AXE : n.equals("MACE") ? Kind.MACE : n.contains("BOW") ? Kind.ARCHER : Kind.SWORD;
     }
 }

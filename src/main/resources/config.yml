@@ -2,7 +2,7 @@
 allow-block-edit: true        # bots may dig and place blocks to reach their target
 bots-fight-each-other: false
 aggro-range: 24               # how far hostile bots notice players (blocks)
-# Skins are picked at random from these usernames. Put any real Minecraft usernames here.
+# Bots pick a random skin from this list. Use any real Minecraft usernames. Needs internet access.
 skins:
   - jeb_
   - Dinnerbone
@@ -10,3 +10,11 @@ skins:
   - Grumm
   - Searge
   - slicedlime
+  - Herobrine
+  - Dream
+  - Sapnap
+  - GeorgeNotFound
+  - Skeppy
+  - Philza
+  - Tubbo_
+  - Ranboo

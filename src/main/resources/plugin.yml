@@ -1,5 +1,5 @@
 name: Bots
-version: 0.2.0
+version: 0.3.1
 main: me.bots.Bots
 api-version: '1.21'
 description: Human-like PvP bots with pathfinding, skill levels, personalities and a GUI
