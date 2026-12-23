@@ -6,7 +6,10 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.phys.Vec3;
 import org.bukkit.*;
+import org.bukkit.craftbukkit.entity.CraftEntity;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
@@ -32,6 +35,13 @@ public final class Bots extends JavaPlugin implements Listener {
     public static final Map<UUID, Integer> SWINGS = new ConcurrentHashMap<>();
     public static final Map<UUID, Recorder> RECORDERS = new HashMap<>();
     public static final Set<UUID> KIT_PROMPTS = ConcurrentHashMap.newKeySet();
+    public static final Map<UUID, Integer> NOISE = new ConcurrentHashMap<>();
+
+    /** True if this entity recently made noise (sprinting, breaking or placing blocks). Sneaking is quiet. */
+    public static boolean noisy(LivingEntity e, int window) {
+        if (e instanceof Player p && p.isSprinting() && !p.isSneaking()) return true;
+        return Bukkit.getCurrentTick() - NOISE.getOrDefault(e.getUniqueId(), -99999) < window;
+    }
     public static double aggro = 24;
     public static List<String> skinNames = List.of("jeb_", "Dinnerbone", "Notch", "Grumm", "Searge", "slicedlime");
     public File styleDir;
@@ -80,11 +90,12 @@ public final class Bots extends JavaPlugin implements Listener {
             if (!loc.getBlock().isPassable()) loc = base.clone();
             String name = r.botName != null ? r.botName : uniqueName(rnd);
             if (BOTS.containsKey(name.toLowerCase()) || Bukkit.getPlayerExact(name) != null) name = uniqueName(rnd);
-            String skin = r.skin != null ? r.skin : skinNames.get(rnd.nextInt(skinNames.size()));
+            final String skin = r.skin;
             final Location fl = loc; final String fn = name; final Skill fs = s; final Gear fg = g; final Kind fk = k; final Disposition fd = d;
             final String cloneName = src != null ? src.getName() : null; final String kit = r.kitName;
             BOTS.put(name.toLowerCase(), null);   // reserve the name while the skin loads
-            SkinPool.get(skin, props -> create(fn, fl, props, fs, fg, fk, fd, cloneName, kit));
+            if (skin != null) SkinPool.get(skin, props -> create(fn, fl, props, fs, fg, fk, fd, cloneName, kit));
+            else SkinPool.random(props -> create(fn, fl, props, fs, fg, fk, fd, cloneName, kit));
         }
     }
     private static void create(String name, Location loc, List<com.destroystokyo.paper.profile.ProfileProperty> skin,
@@ -105,6 +116,29 @@ public final class Bots extends JavaPlugin implements Listener {
             I.getServer().getScheduler().runTaskLater(I, () -> p.setInvulnerable(false), 60L);
         }
         BOTS.put(name.toLowerCase(), b);
+        I.getServer().getScheduler().runTaskLater(I, () -> audit(b), 40L);
+    }
+    /** Checks that the bot's weapon actually counts toward its damage. If not, nudges the game to re-read its equipment. */
+    private static void audit(BotPlayer b) {
+        if (b.brain == null || !b.isAlive()) return;
+        Player p = b.getBukkitEntity();
+        String held = p.getInventory().getItemInMainHand().getType().name();
+        double dmg = b.getAttributeValue(Attributes.ATTACK_DAMAGE);
+        boolean weapon = held.endsWith("_SWORD") || held.endsWith("_AXE") || held.equals("MACE");
+        if (weapon && dmg < 2.5) {
+            I.getLogger().warning(b.botName + " is holding " + held + " but its attack damage attribute is only " + dmg + ". Trying to re-sync its equipment.");
+            int cur = p.getInventory().getHeldItemSlot();
+            p.getInventory().setHeldItemSlot((cur + 1) % 9);
+            I.getServer().getScheduler().runTaskLater(I, () -> p.getInventory().setHeldItemSlot(cur), 2L);
+        }
+    }
+    /** One-line report used by /bot inspect. */
+    public static String inspect(BotPlayer b) {
+        Player p = b.getBukkitEntity();
+        return String.format("%s: hp=%.0f armor=%d held=%s attackDamage=%.2f attackSpeed=%.2f knockbackResist=%.2f sprint=%b fall=%.1f skill=%s role=%s behaviour=%s",
+                b.botName, p.getHealth(), b.getArmorValue(), p.getInventory().getItemInMainHand().getType(),
+                b.getAttributeValue(Attributes.ATTACK_DAMAGE), b.getAttributeValue(Attributes.ATTACK_SPEED), b.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE),
+                b.isSprinting(), (double) b.fallDistance, b.brain.skill, b.brain.kind, b.brain.disp);
     }
     public static void equip(BotPlayer b, String kitName) {
         Map<Integer, org.bukkit.inventory.ItemStack> kit = KitStore.get(kitName);
@@ -137,8 +171,23 @@ public final class Bots extends JavaPlugin implements Listener {
         BotPlayer b = bot(v); if (b == null || b.brain == null) return;
         Entity d = e.getDamager();
         if (d instanceof Projectile pr && pr.getShooter() instanceof Entity s) d = s;
-        if (d instanceof LivingEntity a && a != v) b.brain.provoke(a);
+        if (d instanceof LivingEntity a && a != v) {
+            b.brain.provoke(a);
+            // bots that see someone attack a peaceful bot may get scared
+            if (Settings.on("fear-violence") && b.brain.disp != Disposition.HOSTILE) {
+                for (BotPlayer w : BOTS.values()) {
+                    if (w == null || w == b || w.brain == null || w.brain.disp == Disposition.HOSTILE) continue;
+                    if (!w.getBukkitEntity().getWorld().equals(v.getWorld())) continue;
+                    double dist = w.getBukkitEntity().getLocation().distance(v.getLocation());
+                    if (dist > 32) continue;
+                    if (dist > 14 && !w.hasLineOfSight(((CraftEntity) v).getHandle())) continue;
+                    w.brain.witness(a);
+                }
+            }
+        }
     }
+    @EventHandler(ignoreCancelled = true) public void onBreak(BlockBreakEvent e) { NOISE.put(e.getPlayer().getUniqueId(), Bukkit.getCurrentTick()); }
+    @EventHandler(ignoreCancelled = true) public void onPlace(BlockPlaceEvent e) { NOISE.put(e.getPlayer().getUniqueId(), Bukkit.getCurrentTick()); }
     /** Combat debug: shows real damage and crit flags of bot hits to ops. */
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBotHit(EntityDamageByEntityEvent e) {

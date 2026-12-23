@@ -1,6 +1,8 @@
 # Bots configuration. Feature toggles live under "settings:" and are easiest to change in the /bot menu.
 aggro-range: 24               # how far hostile bots notice players (blocks)
-# Bots pick a random skin from this list. Use any real Minecraft usernames. Needs internet access.
+skins-from-server-players: true   # also use the skins of players who have joined your server
+# Bots pick random skins from this list (no repeats until every name was used). Use any real Minecraft usernames.
+# Names that do not exist are skipped automatically. Needs internet access.
 skins:
   - jeb_
   - Dinnerbone
@@ -13,6 +15,73 @@ skins:
   - Sapnap
   - GeorgeNotFound
   - Skeppy
+  - BadBoyHalo
   - Philza
   - Tubbo_
   - Ranboo
+  - TommyInnit
+  - WilburSoot
+  - Quackity
+  - KarlJacobs
+  - Antfrost
+  - Eret
+  - Punz
+  - Awesamdude
+  - CaptainSparklez
+  - DanTDM
+  - Grian
+  - MumboJumbo
+  - Etho
+  - xisumavoid
+  - Iskall85
+  - GoodTimesWithScar
+  - BdoubleO100
+  - Keralis
+  - TangoTek
+  - ImpulseSV
+  - Zedaph
+  - Skizzleman
+  - Docm77
+  - PearlescentMoon
+  - Fruitberries
+  - Rendog
+  - Welsknight
+  - Smajor1995
+  - Cubfan135
+  - Joehills
+  - Hypno
+  - VintageBeef
+  - FalseSymmetry
+  - InTheLittleWood
+  - LDShadowLady
+  - Shubble
+  - Fundy
+  - Niki
+  - Callahan
+  - Jschlatt
+  - Slimecicle
+  - Ponk
+  - Purpled
+  - Sneegsnag
+  - Foolish
+  - Nihachu
+  - Technoblade
+  - Ph1LzA
+  - Vikkstar123
+  - Lachlan
+  - Sylvee
+  - Hbomb94
+  - Mrbeast
+  - CaptainPuffy
+  - Jack_Manifold
+  - Gizzy14gazza
+  - Smallishbeans
+  - Solidarity
+  - Tubbo
+  - Bagi
+  - Geminitay
+  - Vechs
+  - Pause
+  - Mithzan
+  - Sethbling
+  - Hermitcraft

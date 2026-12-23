@@ -32,6 +32,10 @@ public final class Settings {
         add("web-spam", "Web spam", "Weak, low-health bots place cobwebs when chased", Material.COBWEB, true);
         add("wind-charges", "Wind charge tricks", "Bots use wind charges to launch, escape or climb", Material.WIND_CHARGE, true);
         add("pearls", "Ender pearls", "Skilled bots throw pearls to close distance", Material.ENDER_PEARL, true);
+        add("lose-track", "Bots can lose track of you", "Moling, sneaking or hiding can make a bot lose you (depends on skill)", Material.ENDER_EYE, true);
+        add("water-escape", "Flee into water", "Fleeing bots swim away through lakes and rivers", Material.WATER_BUCKET, true);
+        add("desperate-pacifists", "Desperate pacifists", "Cornered or badly hurt pacifists fight back", Material.WOODEN_SWORD, true);
+        add("fear-violence", "Fear violence", "Pacifists flee or hide after seeing a bot get attacked", Material.SKELETON_SKULL, true);
         add("debug", "Combat debug", "Ops see damage, crit and cooldown numbers for bot hits", Material.SPYGLASS, false);
         add("paused", "Pause all bots", "Freezes every bot's AI", Material.CLOCK, false);
     }

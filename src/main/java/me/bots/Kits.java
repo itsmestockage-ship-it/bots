@@ -57,21 +57,34 @@ public final class Kits {
             switch (i) { case 0 -> inv.setHelmet(piece); case 1 -> inv.setChestplate(piece); case 2 -> inv.setLeggings(piece); default -> inv.setBoots(piece); }
         }
 
-        // ---- weapons ----
+        // ---- weapons: every role carries several weapon types and swaps between them in a fight ----
         int wb = weaponBase(g);
         int wt = Math.max(0, Math.min(5, wb + (r.nextDouble() < 0.7 ? 0 : r.nextBoolean() ? -1 : 1)));
         String tier = WEAPON[wt];
-        boolean second = r.nextDouble() < 0.25 + sk * 0.18;   // carry a second weapon (axe to break shields)
+        boolean good = sk >= 2, wind = false;
         switch (k) {
-            case SWORD -> { inv.setItem(0, weapon(tier + "_SWORD", sk, r)); if (second) inv.setItem(1, weapon(tier + "_AXE", sk, r)); }
-            case AXE -> { inv.setItem(0, weapon(tier + "_AXE", sk, r)); if (second) inv.setItem(1, weapon(tier + "_SWORD", sk, r)); }
+            case SWORD -> {
+                inv.setItem(0, weapon(tier + "_SWORD", sk, r));
+                if (r.nextDouble() < 0.30 + sk * 0.18) inv.setItem(1, weapon(tier + "_AXE", sk, r));
+                if (good && r.nextDouble() < 0.30) { inv.setItem(8, new ItemStack(Material.MACE)); wind = true; }
+            }
+            case AXE -> {
+                inv.setItem(0, weapon(tier + "_AXE", sk, r));
+                if (r.nextDouble() < 0.85) inv.setItem(1, weapon(tier + "_SWORD", sk, r));
+                if (good && r.nextDouble() < 0.20) { inv.setItem(8, new ItemStack(Material.MACE)); wind = true; }
+            }
             case ARCHER -> {
                 ItemStack bow = new ItemStack(Material.BOW);
                 if (sk >= 2 && r.nextBoolean()) bow.addUnsafeEnchantment(Enchantment.POWER, 1 + r.nextInt(4));
                 inv.setItem(0, bow); inv.setItem(1, weapon(tier + "_SWORD", sk, r)); inv.setItem(9, new ItemStack(Material.ARROW, 32 + r.nextInt(33)));
             }
-            case MACE -> { inv.setItem(0, new ItemStack(Material.MACE)); if (second) inv.setItem(1, weapon(tier + "_AXE", sk, r)); inv.setItem(6, new ItemStack(Material.WIND_CHARGE, 8 + r.nextInt(17))); }
+            case MACE -> {
+                inv.setItem(0, new ItemStack(Material.MACE)); inv.setItem(1, weapon(tier + "_SWORD", sk, r));
+                if (r.nextDouble() < 0.5) inv.setItem(8, weapon(tier + "_AXE", sk, r));
+                wind = true;
+            }
         }
+        if (wind) inv.setItem(6, new ItemStack(Material.WIND_CHARGE, 8 + r.nextInt(17)));
 
         // ---- offhand ----
         if (k != Kind.ARCHER && g != Gear.NONE) {
@@ -89,7 +102,11 @@ public final class Kits {
         inv.setItem(5, new ItemStack(blocks[r.nextInt(blocks.length)], s == Skill.NOOB ? 8 + r.nextInt(16) : 32 + r.nextInt(33)));
         Material[] foods = {Material.COOKED_BEEF, Material.COOKED_PORKCHOP, Material.BREAD, Material.COOKED_CHICKEN, Material.COOKED_MUTTON};
         if (r.nextDouble() < 0.85) inv.setItem(7, new ItemStack(foods[r.nextInt(foods.length)], 8 + r.nextInt(17)));
-        if (sk >= 2) inv.setItem(8, new ItemStack(Material.WATER_BUCKET));
+        if (sk <= 1 && r.nextDouble() < 0.45) {   // weaker players carry cobwebs to throw down when chased
+            int ws = inv.getItem(3) == null ? 3 : inv.getItem(6) == null ? 6 : inv.getItem(8) == null ? 8 : -1;
+            if (ws >= 0) inv.setItem(ws, new ItemStack(Material.COBWEB, 6 + r.nextInt(11)));
+        }
+        if (sk >= 2 && inv.getItem(8) == null) inv.setItem(8, new ItemStack(Material.WATER_BUCKET));
         inv.setHeldItemSlot(0);
     }
 

@@ -10,7 +10,7 @@ import java.io.File;
 import java.util.*;
 
 public final class Cmd implements CommandExecutor, TabCompleter {
-    private static final List<String> SUB = List.of("gui", "spawn", "remove", "clear", "list", "set", "walk", "kit", "toggle", "fight", "debug", "pause", "teach", "style");
+    private static final List<String> SUB = List.of("gui", "spawn", "remove", "clear", "list", "set", "walk", "kit", "toggle", "fight", "debug", "pause", "inspect", "teach", "style");
     private static final List<String> FIELDS = List.of("skill", "gear", "kit", "disposition", "walk");
 
     static <E extends Enum<E>> E parse(Class<E> c, String s) {
@@ -129,6 +129,11 @@ public final class Cmd implements CommandExecutor, TabCompleter {
                 snd.sendMessage(Settings.ALL.get(a[1].toLowerCase()).name + ": " + (v ? "ON" : "OFF"));
             }
             case "fight" -> { Settings.ALL.get("fight-bots").value = a.length < 2 || !a[1].equalsIgnoreCase("off"); snd.sendMessage("Bots fight each other: " + Settings.on("fight-bots")); }
+            case "inspect" -> {
+                List<BotPlayer> list = targets(a.length > 1 ? a[1] : "all");
+                if (list.isEmpty()) snd.sendMessage("No bots to inspect.");
+                for (BotPlayer b : list) snd.sendMessage(Bots.inspect(b));
+            }
             case "debug" -> snd.sendMessage("Combat debug: " + (Settings.toggle("debug") ? "ON" : "OFF"));
             case "pause" -> snd.sendMessage("Bots paused: " + (Settings.toggle("paused") ? "YES" : "NO"));
             case "teach" -> {
@@ -176,7 +181,7 @@ public final class Cmd implements CommandExecutor, TabCompleter {
                 for (Player op : Bukkit.getOnlinePlayers()) if (!Bots.isBot(op)) out.add(op.getName());
                 out.addAll(names(Skill.class)); out.addAll(names(Gear.class)); out.addAll(names(Kind.class)); out.addAll(names(Disposition.class));
             }
-            case "remove", "walk", "style" -> {
+            case "remove", "walk", "style", "inspect" -> {
                 if (a.length == 2) { out.add("all"); out.addAll(botNames()); }
                 else if (sub.equals("walk")) out.addAll(List.of("on", "off"));
                 else if (sub.equals("style")) { out.add("none"); out.addAll(styleNames()); }
