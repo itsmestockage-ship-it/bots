@@ -11,6 +11,8 @@ import org.bukkit.inventory.meta.ArmorMeta;
 import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.LeatherArmorMeta;
+import org.bukkit.inventory.meta.PotionMeta;
+import org.bukkit.potion.PotionType;
 import org.bukkit.inventory.meta.trim.ArmorTrim;
 import org.bukkit.inventory.meta.trim.TrimMaterial;
 import org.bukkit.inventory.meta.trim.TrimPattern;
@@ -107,7 +109,27 @@ public final class Kits {
             if (ws >= 0) inv.setItem(ws, new ItemStack(Material.COBWEB, 6 + r.nextInt(11)));
         }
         if (sk >= 2 && inv.getItem(8) == null) inv.setItem(8, new ItemStack(Material.WATER_BUCKET));
+
+        // ---- potions (kept in the inventory; bots pull them into the hotbar when they need them)
+        int ps = 18;
+        if (sk >= 2) {
+            inv.setItem(ps++, pot(PotionType.FIRE_RESISTANCE));
+            inv.setItem(ps++, pot(sk == 3 ? PotionType.STRONG_SWIFTNESS : PotionType.SWIFTNESS));
+            inv.setItem(ps++, pot(sk == 3 ? PotionType.STRONG_STRENGTH : PotionType.STRENGTH));
+            int heals = sk == 3 ? 3 + r.nextInt(4) : 1 + r.nextInt(3);
+            for (int i = 0; i < heals; i++) inv.setItem(ps++, pot(sk == 3 ? PotionType.STRONG_HEALING : PotionType.HEALING));
+        }
+        if (r.nextDouble() < 0.25 + sk * 0.10) inv.setItem(ps++, pot(PotionType.INVISIBILITY));
+        if (sk <= 1 && r.nextDouble() < 0.25) inv.setItem(ps++, pot(PotionType.SWIFTNESS));
         inv.setHeldItemSlot(0);
+    }
+
+    static ItemStack pot(PotionType t) {
+        ItemStack s = new ItemStack(Material.SPLASH_POTION);
+        PotionMeta pm = (PotionMeta) s.getItemMeta();
+        pm.setBasePotionType(t);
+        s.setItemMeta(pm);
+        return s;
     }
 
     private static void enchantArmor(ItemStack i, int slot, int sk, Random r) {

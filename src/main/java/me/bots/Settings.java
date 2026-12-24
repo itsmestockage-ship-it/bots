@@ -36,6 +36,8 @@ public final class Settings {
         add("water-escape", "Flee into water", "Fleeing bots swim away through lakes and rivers", Material.WATER_BUCKET, true);
         add("desperate-pacifists", "Desperate pacifists", "Cornered or badly hurt pacifists fight back", Material.WOODEN_SWORD, true);
         add("fear-violence", "Fear violence", "Pacifists flee or hide after seeing a bot get attacked", Material.SKELETON_SKULL, true);
+        add("potions", "Potions", "Bots pot up before fights, heal with potions and use escape potions", Material.SPLASH_POTION, true);
+        add("mole-escape", "Tunnel escape", "Fleeing bots dig a 1x1 tunnel into a hill and patch it shut behind them", Material.IRON_SHOVEL, true);
         add("debug", "Combat debug", "Ops see damage, crit and cooldown numbers for bot hits", Material.SPYGLASS, false);
         add("paused", "Pause all bots", "Freezes every bot's AI", Material.CLOCK, false);
     }

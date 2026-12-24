@@ -186,6 +186,20 @@ public final class Bots extends JavaPlugin implements Listener {
             }
         }
     }
+    /** Shield sounds: block thud, and the break sound (plus a real shield cooldown) when an axe disables a bot's shield. */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onShieldHit(EntityDamageByEntityEvent e) {
+        if (!(e.getEntity() instanceof Player v)) return;
+        BotPlayer b = bot(v);
+        if (b == null || !v.isBlocking()) return;
+        Location l = v.getLocation();
+        boolean axe = e.getDamager() instanceof Player a && a.getInventory().getItemInMainHand().getType().name().endsWith("_AXE") && a.getAttackCooldown() > 0.9f;
+        float pitch = 0.8f + (float) Math.random() * 0.4f;
+        if (axe) {
+            l.getWorld().playSound(l, Sound.ITEM_SHIELD_BREAK, 1f, pitch);
+            getServer().getScheduler().runTask(this, () -> { if (!v.hasCooldown(Material.SHIELD)) v.setCooldown(Material.SHIELD, 100); b.stopUsingItem(); });
+        } else l.getWorld().playSound(l, Sound.ITEM_SHIELD_BLOCK, 1f, pitch);
+    }
     @EventHandler(ignoreCancelled = true) public void onBreak(BlockBreakEvent e) { NOISE.put(e.getPlayer().getUniqueId(), Bukkit.getCurrentTick()); }
     @EventHandler(ignoreCancelled = true) public void onPlace(BlockPlaceEvent e) { NOISE.put(e.getPlayer().getUniqueId(), Bukkit.getCurrentTick()); }
     /** Combat debug: shows real damage and crit flags of bot hits to ops. */

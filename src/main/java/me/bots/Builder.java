@@ -2,6 +2,8 @@ package me.bots;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
@@ -84,6 +86,10 @@ final class Builder {
         brain.lookAt(Vec3.atCenterOf(pos), 0.6f);
         progress += st.getDestroyProgress(bot, level, pos);
         if (++digTick % 5 == 1) bot.swing(InteractionHand.MAIN_HAND);
+        if (digTick % 4 == 1) {     // the "tink tink" of hitting a block while mining
+            SoundType sd = st.getSoundType();
+            level.playSound(null, pos, sd.getHitSound(), SoundSource.BLOCKS, (sd.getVolume() + 1f) / 8f, sd.getPitch() * 0.5f);
+        }
         level.destroyBlockProgress(bot.getId(), pos, Math.min(9, (int) (progress * 10)));
         if (progress >= 1f) {
             bot.gameMode.destroyBlock(pos);
@@ -114,15 +120,30 @@ final class Builder {
         if (m == null || !me.getInventory().contains(m)) return false;
         return placeBlock(pos, m);
     }
+    private boolean supported(org.bukkit.block.Block b) {
+        for (org.bukkit.block.BlockFace f : new org.bukkit.block.BlockFace[]{org.bukkit.block.BlockFace.DOWN, org.bukkit.block.BlockFace.UP,
+                org.bukkit.block.BlockFace.NORTH, org.bukkit.block.BlockFace.SOUTH, org.bukkit.block.BlockFace.EAST, org.bukkit.block.BlockFace.WEST})
+            if (b.getRelative(f).getType().isSolid()) return true;
+        return false;
+    }
+    /** Places a block like a player: within reach, against an existing solid block (never on thin air), item in hand, swing, real sound. */
     private boolean placeBlock(BlockPos pos, Material m) {
         if (m == null) return false;
         Player me = bot.getBukkitEntity();
+        if (bot.getEyePosition().distanceToSqr(Vec3.atCenterOf(pos)) > 4.6 * 4.6) return false;
         org.bukkit.block.Block b = me.getWorld().getBlockAt(pos.getX(), pos.getY(), pos.getZ());
         if (!(b.isEmpty() || b.isLiquid() || b.isReplaceable())) return false;
+        if (!supported(b)) return false;
+        for (int i = 0; i < 9; i++) {          // take the block into the hand first
+            ItemStack it = me.getInventory().getItem(i);
+            if (it != null && it.getType() == m) { me.getInventory().setHeldItemSlot(i); brain.restoreHeldLater(6); break; }
+        }
         me.getInventory().removeItem(new ItemStack(m, 1));
         b.setType(m);
         bot.swing(InteractionHand.MAIN_HAND);
-        me.getWorld().playSound(b.getLocation(), b.getBlockData().getSoundGroup().getPlaceSound(), 1f, 0.8f);
+        ServerLevel level = bot.serverLevel();
+        SoundType sd = level.getBlockState(pos).getSoundType();
+        level.playSound(null, pos, sd.getPlaceSound(), SoundSource.BLOCKS, (sd.getVolume() + 1f) / 2f, sd.getPitch() * 0.8f);
         return true;
     }
 }

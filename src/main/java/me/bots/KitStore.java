@@ -76,6 +76,16 @@ public final class KitStore {
         add("noob", k);
     }
 
+    static {
+        for (String n : new String[]{"sword-shield", "axe-rush", "mace-smasher", "tank"}) {
+            Map<Integer, ItemStack> k = BUILTIN.get(n);
+            k.put(18, Kits.pot(org.bukkit.potion.PotionType.FIRE_RESISTANCE)); k.put(19, Kits.pot(org.bukkit.potion.PotionType.STRONG_SWIFTNESS));
+            k.put(20, Kits.pot(org.bukkit.potion.PotionType.STRONG_STRENGTH)); k.put(21, Kits.pot(org.bukkit.potion.PotionType.STRONG_HEALING));
+            k.put(22, Kits.pot(org.bukkit.potion.PotionType.STRONG_HEALING)); k.put(23, Kits.pot(org.bukkit.potion.PotionType.STRONG_HEALING));
+            k.put(24, Kits.pot(org.bukkit.potion.PotionType.INVISIBILITY));
+        }
+    }
+
     private static File dir() { File d = new File(Bots.I.getDataFolder(), "kits"); d.mkdirs(); return d; }
     public static String clean(String n) { return n.toLowerCase().replaceAll("[^a-z0-9_-]", ""); }
     public static boolean isBuiltin(String n) { return BUILTIN.containsKey(n.toLowerCase()); }

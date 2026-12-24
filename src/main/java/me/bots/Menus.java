@@ -123,7 +123,7 @@ public final class Menus implements Listener {
     }
     static void openSettings(Player p) {
         Inventory inv = make(Screen.SETTINGS, null, null, 45, "Settings");
-        int[] slots = {10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 24, 25, 28, 29, 30, 31, 32, 33, 34};
+        int[] slots = {10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 24, 25, 28, 29, 30, 31, 32, 33, 34, 37, 38, 39};
         int i = 0;
         for (Settings.Toggle t : Settings.ALL.values()) {
             if (i >= slots.length) break;
@@ -228,7 +228,7 @@ public final class Menus implements Listener {
             }
             case SETTINGS -> {
                 if (slot == 40) { openMain(p); return; }
-                int[] slots = {10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 24, 25, 28, 29, 30, 31, 32, 33, 34};
+                int[] slots = {10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 24, 25, 28, 29, 30, 31, 32, 33, 34, 37, 38, 39};
                 int i = 0;
                 for (Settings.Toggle t : Settings.ALL.values()) {
                     if (i >= slots.length) break;
