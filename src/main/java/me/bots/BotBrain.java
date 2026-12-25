@@ -19,6 +19,7 @@ import org.bukkit.FluidCollisionMode;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.craftbukkit.entity.CraftEntity;
 import org.bukkit.entity.Item;
@@ -81,6 +82,9 @@ public final class BotBrain {
     private final Set<PotionType> noPot = new HashSet<>();
     private final List<PotionType> fleeQ = new ArrayList<>();
     private final Set<BlockPos> dug = new HashSet<>();
+    private int fleeRepickAt, forceFightUntil, potHealCd, webWaterCd, scoopAt, scoopSlot;
+    private Vec3 fleeDir;
+    private BlockPos scoopPos;
 
     public BotBrain(BotPlayer bot, Skill s, Gear g, Kind k, Disposition d, Personality p) {
         this.bot = bot; this.skill = s; this.gear = g; this.kind = k; this.disp = d; this.pers = p;
@@ -92,7 +96,7 @@ public final class BotBrain {
     public void provoke(LivingEntity attacker) { provoker = attacker.getUniqueId(); provokedAt = t; hurtAt = t; }
     /** Called when this bot sees someone attack another (non-hostile) bot. */
     public void witness(LivingEntity aggressor) {
-        if (disp == Disposition.HOSTILE) return;
+        if (disp == Disposition.HOSTILE || disp == Disposition.DUMMY) return;
         if (disp == Disposition.NEUTRAL && power(me()) >= 0.45) return;
         fearOf = aggressor.getUniqueId(); fearUntil = t + 2400;
     }
@@ -111,6 +115,7 @@ public final class BotBrain {
         if (swapCd > 0) swapCd--;
         if (webCd > 0) webCd--;
         if (potCd > 0) potCd--;
+        if (potHealCd > 0) potHealCd--;
         if (webTrapCd > 0) webTrapCd--;
         double hp = me.getHealth();
         if (lastHp > 0 && hp < lastHp) recentDamage += lastHp - hp;
@@ -121,6 +126,9 @@ public final class BotBrain {
         if (guardLeft > 0 && --guardLeft == 0 && !eating) bot.stopUsingItem();
         if (bot.isUsingItem() && guardLeft > 0 && shieldOnCooldown(me)) { bot.stopUsingItem(); guardLeft = 0; }
         syncWeaponStats(me);
+        if (webWaterCd > 0) webWaterCd--;
+        if (disp == Disposition.DUMMY) { dummyTick(me); finish(); return; }
+        if (webEscape(me)) { survival(); finish(); return; }
 
         // hiding in a hole is its own routine: it keeps running until the danger is gone
         if (dig != Dig.NONE && digHide(me)) { survival(); finish(); return; }
@@ -132,7 +140,7 @@ public final class BotBrain {
             nav.clear(); build.stop(); wanderLeft = 0; lastMode = mode;
             if (mode != Mode.COMBAT) inExchange = false;
             if (mode == Mode.COMBAT) { potted = false; potCd = 0; potWait = 0; willPot = skill.ordinal() >= 2 || rnd.nextDouble() < 0.25; noPot.clear(); }
-            if (mode == Mode.FLEE) { fleePotsDone = false; fleeQ.clear(); unseenTicks = 0; }
+            if (mode == Mode.FLEE) { fleePotsDone = false; fleeQ.clear(); unseenTicks = 0; fleeDir = null; fleeRepickAt = 0; }
         }
         switch (mode) {
             case COMBAT -> combat(me, tgt);
@@ -269,7 +277,7 @@ public final class BotBrain {
     private boolean ignored(LivingEntity e) { return ignoredId != null && t < ignoreUntil && ignoredId.equals(e.getUniqueId()); }
 
     private LivingEntity chooseTarget(Player me) {
-        if (walk) return null;
+        if (walk || disp == Disposition.DUMMY) return null;
         LivingEntity prov = null;
         if (provoker != null && Bukkit.getEntity(provoker) instanceof LivingEntity le) prov = le;
         boolean provoked = prov != null && prov != me && valid(me, prov) && t - provokedAt < 400 && !ignored(prov);
@@ -331,7 +339,9 @@ public final class BotBrain {
     }
     private boolean desperate() { return Settings.on("desperate-pacifists") && (recentDamage > 7 || me().getHealth() <= 6); }
     private boolean shouldFlee(Player me, double dist) {
+        if (t < forceFightUntil && dist < 6) return false;                                    // found in a hole: fight your way out
         return switch (disp) {
+            case DUMMY -> false;
             case PACIFIST -> !(desperate() && t - hurtAt < 160 && dist < 4.5);              // a cornered, hurt pacifist fights back
             case NEUTRAL -> (power(me) < 0.45 || me.getHealth() <= 5) && !(desperate() && t - hurtAt < 160 && dist < 4.5);
             case HOSTILE -> me.getHealth() <= 4 && pers.caution > 0.6f && !me.getInventory().contains(Material.GOLDEN_APPLE);
@@ -406,6 +416,9 @@ public final class BotBrain {
         }
 
         W w = pickWeapon(me, tgt, d);
+        if (w != W.BOW && draw > 0 && bot.isUsingItem() && me.getInventory().getItemInMainHand().getType() == Material.BOW) {   // never keep a bow drawn once we switched to melee
+            bot.stopUsingItem(); draw = 0; bowCd = 10;
+        }
         if (w == W.BOW) { shoot(me, tgt, te, d, los); return; }
         applyWeapon(me, w);
         boolean contact = d < 4.2 && los;
@@ -441,23 +454,26 @@ public final class BotBrain {
 
         if (!contact) return;
 
-        // ---- shield: used sparingly and unpredictably, like a person would
-        if (hasShield(me) && !shieldOnCooldown(me) && !bot.isUsingItem() && guardLeft == 0 && guardCd == 0 && d < 4.5 && !eating) {
-            boolean enemyAxe = tgt instanceof Player tp && tp.getInventory().getItemInMainHand().getType().name().endsWith("_AXE");
-            double chance = skill.block * 0.012 * (enemyAxe ? 0.3 : 1.0);
-            if (t - hurtAt < 5 && me.getHealth() < 12) chance = Math.max(chance, skill.block * 0.18);
-            if (rnd.nextDouble() < chance) { bot.startUsingItem(InteractionHand.OFF_HAND); guardLeft = 8 + rnd.nextInt(14); guardCd = 30 + rnd.nextInt(40); }
-        }
+        // ---- shield: blocks while the swing recharges and flinch-blocks after taking a hit (unpredictable, but common)
         float scale = bot.getAttackStrengthScale(0.5f);
-        if (guardLeft > 0 && t >= maceGuardUntil && scale >= 0.9f && d <= 3.0 && rnd.nextFloat() < 0.4f) { bot.stopUsingItem(); guardLeft = 0; }
+        if (hasShield(me) && !shieldOnCooldown(me) && !bot.isUsingItem() && guardLeft == 0 && guardCd == 0 && d < 4.0 && !eating) {
+            boolean enemyAxe = tgt instanceof Player tp && tp.getInventory().getItemInMainHand().getType().name().endsWith("_AXE");
+            double chance = 0;
+            if (scale < 0.8f && d < 3.6) chance = skill.block * 0.10;
+            if (t - hurtAt < 6) chance = Math.max(chance, skill.block * 0.25);
+            if (enemyAxe) chance *= 0.4;
+            if (rnd.nextDouble() < chance) { bot.startUsingItem(InteractionHand.OFF_HAND); guardLeft = 10 + rnd.nextInt(12); guardCd = 14 + rnd.nextInt(24); }
+        }
+        if (guardLeft > 0 && t >= maceGuardUntil && scale >= 0.93f && d <= 3.1) { bot.stopUsingItem(); guardLeft = 0; }   // drop it to swing
 
         // ---- attack
-        boolean inReach = d <= 3.0 && los;
+        boolean inCombo = comboHits >= 1 && t - lastHit < 30 && skill.ordinal() >= 2;     // good players keep the pressure on during a combo
+        boolean inReach = d <= (inCombo ? 3.2 : 3.0) && los;
         boolean aimOk = angleTo(te) < 10 + skill.aimErr;
         boolean falling = !bot.onGround() && bot.fallDistance > 0f && bot.getDeltaMovement().y < 0;
         boolean modeOk = bot.isInWater() || (plan == W.MACE ? bot.fallDistance > 1.5f : (hit == Hit.SPRINT || falling || t - critSince > 26));
         boolean styled = style != null && !style.samples.isEmpty();
-        if (inReach && engage <= 0 && scale >= 0.95f && aimOk && modeOk && !bot.isUsingItem() && blunderLeft == 0 && t >= maceGuardUntil && (!styled || styleSwing)) {
+        if (inReach && engage <= 0 && scale >= (inCombo ? 0.9f : 0.95f) && aimOk && modeOk && !bot.isUsingItem() && blunderLeft == 0 && t >= maceGuardUntil && (!styled || styleSwing)) {
             if (!isWeapon(me.getInventory().getItemInMainHand().getType()) && !eating) {      // never punch with a pickaxe
                 me.getInventory().setHeldItemSlot(restoreSlot(me)); swapCd = 6;
             } else strike(me, te);
@@ -504,11 +520,19 @@ public final class BotBrain {
     }
 
     private void strike(Player me, Entity te) {
+        // make sure the game sees exactly the state we intend: airborne + falling + not sprinting = crit; sprinting = sprint hit
+        boolean airborne = !bot.onGround() && !bot.isInWater() && !bot.onClimbable();
+        if (airborne) bot.fallDistance = (float) Math.max(bot.fallDistance, bot.myFall());
+        if (hit == Hit.CRIT && airborne && bot.getDeltaMovement().y < 0) { bot.setSprinting(false); bot.fallDistance = (float) Math.max(bot.fallDistance, 0.3); }
+        else if (hit == Hit.SPRINT && !bot.isUsingItem()) bot.setSprinting(true);
         if (Settings.on("debug"))
-            Bots.debug(String.format("%s swings: damageAttr=%.1f cooldown=%.2f sprint=%b fall=%.2f onGround=%b held=%s", bot.botName,
-                    bot.getAttributeValue(Attributes.ATTACK_DAMAGE), bot.getAttackStrengthScale(0.5f), bot.isSprinting(),
-                    (double) bot.fallDistance, bot.onGround(), me.getInventory().getItemInMainHand().getType()));
-        bot.swing(InteractionHand.MAIN_HAND);
+            Bots.debug(String.format("%s swings (%s): strong=%b cooldown=%.2f delay=%.1ft dmgAttr=%.1f sprint=%b fall=%.2f ground=%b held=%s", bot.botName, hit,
+                    bot.getAttackStrengthScale(0.5f) > 0.9f, bot.getAttackStrengthScale(0.5f), 20.0 / Math.max(0.1, bot.getAttributeValue(Attributes.ATTACK_SPEED)),
+                    bot.getAttributeValue(Attributes.ATTACK_DAMAGE), bot.isSprinting(), (double) bot.fallDistance, bot.onGround(), me.getInventory().getItemInMainHand().getType()));
+        // Vanilla's handleInteract calls player.swing(hand, true) — the 2-arg LivingEntity method — which only
+        // broadcasts the arm animation. ServerPlayer.swing(hand) also resets attackStrengthTicker to 0, so using
+        // it here would make every attack a ~20% weak hit with no crits and no sprint-hit knockback.
+        bot.swing(InteractionHand.MAIN_HAND, true);
         Bots.SWINGS.put(me.getUniqueId(), Bukkit.getCurrentTick());
         double miss = skill.miss * 0.5 + (disp == Disposition.PACIFIST ? 0.35 : 0);     // desperate swings are sloppy
         if (rnd.nextDouble() < miss) { bot.resetAttackStrengthTicker(); return; }
@@ -559,7 +583,7 @@ public final class BotBrain {
     private void shoot(Player me, LivingEntity tgt, Entity te, double d, boolean los) {
         applyWeapon(me, W.BOW);
         aim(te, true);
-        if (!los || d > 24) { approach(me, te, d); return; }
+        if (!los || d > 24) { if (bot.isUsingItem() && draw > 0) { bot.stopUsingItem(); draw = 0; } approach(me, te, d); return; }
         nav.clear();
         Vec3 to = te.position().subtract(bot.position());
         Vec3 n = new Vec3(to.x, 0, to.z);
@@ -627,19 +651,23 @@ public final class BotBrain {
             return true;
         }
         double hp = me.getHealth();
-        if (hp <= healAt(tgt) && eatCd <= 0) {
-            if (skill.ordinal() >= 2 && Settings.on("potions") && d > 1.5) {        // an instant-health splash potion beats eating
-                PotionType ht = findPotion(me, PotionType.STRONG_HEALING) >= 0 ? PotionType.STRONG_HEALING : findPotion(me, PotionType.HEALING) >= 0 ? PotionType.HEALING : null;
-                if (ht != null && throwPotion(me, ht, true)) { eatCd = 30; return true; }
-            }
-            if (d > 3.3 || hp <= 5) {
-                int s = hotbarSlot(me, Material.GOLDEN_APPLE);
-                if (s >= 0) {
-                    me.getInventory().setHeldItemSlot(s); bot.startUsingItem(InteractionHand.MAIN_HAND);
-                    eating = true; eatCd = 120; return true;
-                }
-            }
+        double start = healAt(tgt), critical = Math.max(5.0, start * 0.5);
+        boolean hasGap = hotbarSlot(me, Material.GOLDEN_APPLE) >= 0;
+        PotionType ht = null;
+        if (skill.ordinal() >= 2 && Settings.on("potions"))
+            ht = findPotion(me, PotionType.STRONG_HEALING) >= 0 ? PotionType.STRONG_HEALING : findPotion(me, PotionType.HEALING) >= 0 ? PotionType.HEALING : null;
+        // dangerously low: there is no time to chew a golden apple, so use a health potion (but not one after another: they are precious)
+        if (ht != null && hp <= critical && potHealCd <= 0 && d > 1.2 && (d < 6 || !hasGap)) {
+            if (throwPotion(me, ht, true)) { potHealCd = 45; return true; }
         }
+        // a bit hurt, or low but not critical: eat a golden apple, when the enemy is a little far away
+        if (hp <= start && eatCd <= 0 && hasGap && (d > 3.3 || (hp <= 5 && d > 2.0))) {
+            int s = hotbarSlot(me, Material.GOLDEN_APPLE);
+            me.getInventory().setHeldItemSlot(s); bot.startUsingItem(InteractionHand.MAIN_HAND);
+            eating = true; eatCd = 120; return true;
+        }
+        // no golden apples left: potions are the only option
+        if (ht != null && !hasGap && hp <= start * 0.7 && potHealCd <= 0 && d > 1.2 && throwPotion(me, ht, true)) { potHealCd = 45; return true; }
         return false;
     }
 
@@ -723,15 +751,20 @@ public final class BotBrain {
             if (Settings.on("mole-escape") && rnd.nextFloat() < 0.5f && startMole(me, te)) return;
             if (Settings.on("dig-down")) { startHole(me); return; }
         }
-        if (--fleeRepath <= 0) { fleeRepath = 12 + rnd.nextInt(8); pickFleePoint(te); }
+        if (!nav.active() || nav.blocked() || t >= fleeRepickAt) { pickFleePoint(te); fleeRepickAt = t + 70 + rnd.nextInt(50); }   // commit to a route
         nav.tick();
         Vec3 dir = nav.dir();
         if (dir == null) { Vec3 a = bot.position().subtract(te.position()); dir = new Vec3(a.x, 0, a.z); }
-        if (dir.lengthSqr() > 1e-4) lookDir(dir);
+        if (dir.lengthSqr() > 1e-4) {
+            dir = dir.normalize();
+            fleeDir = fleeDir == null ? dir : fleeDir.scale(0.8).add(dir.scale(0.2));       // smooth the turns: no twitching
+            if (fleeDir.lengthSqr() > 1e-4) dir = fleeDir.normalize();
+            lookDir(dir);
+        }
         steer(dir, 1f); bot.setSprinting(true);
         if (nav.wantJump()) bot.setJumping(true);
         if (bot.isInWater()) bot.setJumping(!diveWanted);
-        else if (bot.onGround() && rnd.nextFloat() < 0.12f) bot.setJumping(true);     // sprint-jump while running, like a player
+        else if (bot.onGround() && rnd.nextFloat() < 0.09f) bot.setJumping(true);      // sprint-jump while running, like a player
         if (d < 2.8 && (nav.blocked() || nav.dir() == null) && t - lastHit > 14 && bot.hasLineOfSight(te)) {
             aim(te, false);
             if (bot.getAttackStrengthScale(0.5f) > 0.9f && rnd.nextFloat() < 0.6f) strike(me, te);
@@ -807,6 +840,9 @@ public final class BotBrain {
                 return true;
             }
             case WAIT -> {
+                if (t - hurtAt < 25) {                                   // someone found us: get out and fight, do not sit there
+                    forceFightUntil = t + 240; dig = Dig.NONE; build.stop(); return false;
+                }
                 bot.setShiftKeyDown(true);
                 if (waitLeft > 0) waitLeft--;
                 else if (threatDistance(me) > 40) dig = moleEntrance != null ? Dig.TUNNEL_OUT : Dig.EXIT;      // stay put until they are gone or far away
@@ -1066,6 +1102,53 @@ public final class BotBrain {
                 }
             }
         return null;
+    }
+
+    // ===================================================================== training dummy
+    /** Never moves, never attacks. Faces the nearest player, keeps the shield up and heals back up, for practising stun slams and combos. */
+    private void dummyTick(Player me) {
+        bot.setSprinting(false);
+        Player near = null; double bd = 24 * 24;
+        for (Player p : me.getWorld().getPlayers()) {
+            if (p == me || Bots.isBot(p)) continue;
+            double dd = p.getLocation().distanceSquared(me.getLocation());
+            if (dd < bd) { bd = dd; near = p; }
+        }
+        if (near != null) lookAt(handle(near).getEyePosition(), 0.35f);
+        if (hasShield(me)) {
+            if (shieldOnCooldown(me)) { if (bot.isUsingItem()) bot.stopUsingItem(); }
+            else if (!bot.isUsingItem()) bot.startUsingItem(InteractionHand.OFF_HAND);       // back up the moment the cooldown ends
+        }
+        if (t - hurtAt > 60 && me.getHealth() < me.getMaxHealth() && t % 10 == 0) me.setHealth(Math.min(me.getMaxHealth(), me.getHealth() + 2));
+    }
+
+    // ===================================================================== getting out of cobwebs
+    /** Stuck in a cobweb? Pour a bucket of water over it (breaks the web), then scoop the water back up a moment later. */
+    private boolean webEscape(Player me) {
+        World w = me.getWorld();
+        BlockPos feet = bot.blockPosition();
+        if (scoopPos != null && t >= scoopAt) {                    // pick the water back up
+            org.bukkit.block.Block sb = w.getBlockAt(scoopPos.getX(), scoopPos.getY(), scoopPos.getZ());
+            if (sb.getType() == Material.WATER) { sb.setType(Material.AIR); w.playSound(sb.getLocation(), Sound.ITEM_BUCKET_FILL, 1f, 1f); bot.swing(InteractionHand.MAIN_HAND); }
+            ItemStack it = me.getInventory().getItem(scoopSlot);
+            if (it != null && it.getType() == Material.BUCKET) me.getInventory().setItem(scoopSlot, new ItemStack(Material.WATER_BUCKET));
+            scoopPos = null;
+        }
+        if (webWaterCd > 0) return false;
+        org.bukkit.block.Block fb = w.getBlockAt(feet.getX(), feet.getY(), feet.getZ()), hb = w.getBlockAt(feet.getX(), feet.getY() + 1, feet.getZ());
+        if (fb.getType() != Material.COBWEB && hb.getType() != Material.COBWEB) return false;
+        int slot = hotbarSlot(me, Material.WATER_BUCKET);
+        if (slot < 0) return false;
+        org.bukkit.block.Block target = fb.getType() == Material.COBWEB ? fb : hb;
+        turnTo(bot.getYRot(), 85f, 90f, 1f);
+        me.getInventory().setHeldItemSlot(slot);
+        target.setType(Material.WATER);
+        me.getInventory().setItem(slot, new ItemStack(Material.BUCKET));
+        bot.swing(InteractionHand.MAIN_HAND);
+        w.playSound(target.getLocation(), Sound.ITEM_BUCKET_EMPTY, 1f, 1f);
+        scoopPos = new BlockPos(target.getX(), target.getY(), target.getZ()); scoopAt = t + 25; scoopSlot = slot;
+        webWaterCd = 60; restoreAt = t + 30;
+        return true;
     }
 
     // ===================================================================== survival

@@ -20,7 +20,7 @@ public final class Settings {
     static {
         add("block-edit", "Block editing", "Bots dig and place blocks to reach targets", Material.IRON_PICKAXE, true);
         add("fight-bots", "Bots fight each other", "Hostile bots also attack other bots", Material.DIAMOND_SWORD, false);
-        add("death-ban", "Death ban", "A bot that dies is gone for good (no respawn)", Material.WITHER_SKELETON_SKULL, false);
+        add("death-ban", "Death ban", "A bot that dies is kicked: leave message, wither sound nearby, no respawn", Material.WITHER_SKELETON_SKULL, false);
         add("drop-on-death", "Drop items on death", "Dead bots drop their gear", Material.CHEST, false);
         add("death-messages", "Death messages", "Show chat messages when bots die", Material.OAK_SIGN, false);
         add("spawn-protection", "Spawn protection", "Bots are invulnerable for 3 seconds after spawning", Material.TOTEM_OF_UNDYING, true);

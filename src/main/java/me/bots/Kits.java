@@ -91,8 +91,8 @@ public final class Kits {
         // ---- offhand ----
         if (k != Kind.ARCHER && g != Gear.NONE) {
             double x = r.nextDouble();
-            if (x < 0.68) inv.setItemInOffHand(new ItemStack(Material.SHIELD));
-            else if (x < 0.68 + (sk >= 2 ? 0.17 : 0.04)) inv.setItemInOffHand(new ItemStack(Material.TOTEM_OF_UNDYING));
+            if (x < 0.85) inv.setItemInOffHand(new ItemStack(Material.SHIELD));
+            else if (x < 0.85 + (sk >= 2 ? 0.10 : 0.02)) inv.setItemInOffHand(new ItemStack(Material.TOTEM_OF_UNDYING));
         }
 
         // ---- supplies: noobs are often under-supplied, pros are stocked ----

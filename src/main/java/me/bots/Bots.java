@@ -23,6 +23,7 @@ import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerAnimationEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.File;
@@ -36,6 +37,7 @@ public final class Bots extends JavaPlugin implements Listener {
     public static final Map<UUID, Recorder> RECORDERS = new HashMap<>();
     public static final Set<UUID> KIT_PROMPTS = ConcurrentHashMap.newKeySet();
     public static final Map<UUID, Integer> NOISE = new ConcurrentHashMap<>();
+    public static final Set<UUID> SHOW_QUIT = ConcurrentHashMap.newKeySet();
 
     /** True if this entity recently made noise (sprinting, breaking or placing blocks). Sneaking is quiet. */
     public static boolean noisy(LivingEntity e, int window) {
@@ -63,12 +65,13 @@ public final class Bots extends JavaPlugin implements Listener {
         List<String> sk = getConfig().getStringList("skins");
         if (!sk.isEmpty()) skinNames = sk;
         styleDir = new File(getDataFolder(), "styles"); styleDir.mkdirs();
+        SkinPool.init();
         Cmd cmd = new Cmd();
         getCommand("bot").setExecutor(cmd); getCommand("bot").setTabCompleter(cmd);
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getPluginManager().registerEvents(new Menus(), this);
     }
-    @Override public void onDisable() { for (BotPlayer b : new ArrayList<>(BOTS.values())) if (b != null) remove(b); }
+    @Override public void onDisable() { SkinPool.shutdown(); for (BotPlayer b : new ArrayList<>(BOTS.values())) if (b != null) remove(b); }
 
     public static boolean isBot(Player p) { return ((CraftPlayer) p).getHandle() instanceof BotPlayer; }
     public static BotPlayer bot(Player p) { return isBot(p) ? (BotPlayer) ((CraftPlayer) p).getHandle() : null; }
@@ -88,7 +91,7 @@ public final class Bots extends JavaPlugin implements Listener {
             if (src != null && r.kind == null) k = Kits.inferKind(src);
             Location loc = base.clone().add((rnd.nextDouble() - 0.5) * 3, 0, (rnd.nextDouble() - 0.5) * 3);
             if (!loc.getBlock().isPassable()) loc = base.clone();
-            String name = r.botName != null ? r.botName : uniqueName(rnd);
+            String name = r.botName != null ? r.botName : d == Disposition.DUMMY ? "Dummy" + (10 + rnd.nextInt(90)) : uniqueName(rnd);
             if (BOTS.containsKey(name.toLowerCase()) || Bukkit.getPlayerExact(name) != null) name = uniqueName(rnd);
             final String skin = r.skin;
             final Location fl = loc; final String fn = name; final Skill fs = s; final Gear fg = g; final Kind fk = k; final Disposition fd = d;
@@ -111,6 +114,7 @@ public final class Bots extends JavaPlugin implements Listener {
         if (src != null) Kits.cloneFrom(src, p);
         else if (kit != null) { KitStore.apply(p, kit); br.kind = Kits.inferKindFromHotbar(p); }
         else Kits.give(p, k, g, s);
+        if (d == Disposition.DUMMY) p.getInventory().setItemInOffHand(new ItemStack(Material.SHIELD));
         if (Settings.on("spawn-protection")) {
             p.setInvulnerable(true);
             I.getServer().getScheduler().runTaskLater(I, () -> p.setInvulnerable(false), 60L);
@@ -161,7 +165,10 @@ public final class Bots extends JavaPlugin implements Listener {
 
     // ---------- events ----------
     @EventHandler public void onJoin(PlayerJoinEvent e) { if (isBot(e.getPlayer())) e.joinMessage(null); }
-    @EventHandler public void onQuit(PlayerQuitEvent e) { if (isBot(e.getPlayer())) e.quitMessage(null); }
+    @EventHandler public void onQuit(PlayerQuitEvent e) {
+        if (!isBot(e.getPlayer())) return;
+        if (!SHOW_QUIT.remove(e.getPlayer().getUniqueId())) e.quitMessage(null);      // death-banned bots keep the normal "left the game" message
+    }
     @EventHandler public void onSwing(PlayerAnimationEvent e) {
         SWINGS.put(e.getPlayer().getUniqueId(), Bukkit.getCurrentTick());
         Recorder r = RECORDERS.get(e.getPlayer().getUniqueId()); if (r != null) r.swung = true;
@@ -174,7 +181,7 @@ public final class Bots extends JavaPlugin implements Listener {
         if (d instanceof LivingEntity a && a != v) {
             b.brain.provoke(a);
             // bots that see someone attack a peaceful bot may get scared
-            if (Settings.on("fear-violence") && b.brain.disp != Disposition.HOSTILE) {
+            if (Settings.on("fear-violence") && b.brain.disp != Disposition.HOSTILE && b.brain.disp != Disposition.DUMMY) {
                 for (BotPlayer w : BOTS.values()) {
                     if (w == null || w == b || w.brain == null || w.brain.disp == Disposition.HOSTILE) continue;
                     if (!w.getBukkitEntity().getWorld().equals(v.getWorld())) continue;
@@ -237,8 +244,16 @@ public final class Bots extends JavaPlugin implements Listener {
         if (!Settings.on("drop-on-death")) { e.setKeepInventory(true); e.setKeepLevel(true); e.getDrops().clear(); e.setDroppedExp(0); }
         BotBrain br = b.brain; String name = b.botName; Location home = b.home; var skin = b.skin; String kit = b.kitName;
         getServer().getScheduler().runTaskLater(this, () -> {
+            if (Settings.on("death-ban")) {                       // death ban: kicked with the normal leave message, a wither sound for everyone nearby, no respawn
+                SHOW_QUIT.add(b.getUniqueId());
+                double radius = getConfig().getDouble("death-ban-radius", 64);
+                Location dl = b.getBukkitEntity().getLocation();
+                remove(b);
+                for (Player p : dl.getWorld().getPlayers())
+                    if (!isBot(p) && p.getLocation().distance(dl) <= radius) p.playSound(p.getLocation(), Sound.ENTITY_WITHER_SPAWN, 1f, 1f);
+                return;
+            }
             remove(b);
-            if (Settings.on("death-ban")) return;            // death ban: this bot stays dead
             BOTS.put(name.toLowerCase(), null);
             create(name, home, skin, br.skill, br.gear, br.kind, br.disp, null, kit);
         }, 25L);

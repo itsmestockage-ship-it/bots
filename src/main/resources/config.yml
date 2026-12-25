@@ -1,8 +1,10 @@
 # Bots configuration. Feature toggles live under "settings:" and are easiest to change in the /bot menu.
-aggro-range: 24               # how far hostile bots notice players (blocks)
+aggro-range: 24                   # how far hostile bots notice players (blocks)
+death-ban-radius: 64              # with Death ban ON: players within this many blocks hear the wither sound
 skins-from-server-players: true   # also use the skins of players who have joined your server
-# Bots pick random skins from this list (no repeats until every name was used). Use any real Minecraft usernames.
-# Names that do not exist are skipped automatically. Needs internet access.
+skins-prefetch: true              # slowly download every skin in the background (one every 12 s) so there is always variety
+# Bots pick random skins from this list (no repeats until every name was used). Names that do not exist are skipped.
+# You can also add names (one per line) in plugins/Bots/skins.txt. Needs internet access.
 skins:
   - jeb_
   - Dinnerbone
@@ -20,7 +22,6 @@ skins:
   - Tubbo_
   - Ranboo
   - TommyInnit
-  - WilburSoot
   - Quackity
   - KarlJacobs
   - Antfrost
@@ -71,13 +72,11 @@ skins:
   - Lachlan
   - Sylvee
   - Hbomb94
-  - Mrbeast
   - CaptainPuffy
   - Jack_Manifold
   - Gizzy14gazza
   - Smallishbeans
   - Solidarity
-  - Tubbo
   - Bagi
   - Geminitay
   - Vechs
@@ -85,3 +84,118 @@ skins:
   - Mithzan
   - Sethbling
   - Hermitcraft
+  - Stampy
+  - iBallisticSquid
+  - TheDiamondMinecart
+  - JeromeASF
+  - Mitch
+  - PrestonPlayz
+  - UnspeakableGaming
+  - SSundee
+  - PopularMMOs
+  - Aphmau
+  - ItsFunneh
+  - Krewfam
+  - Kwebbelkop
+  - Sparklez
+  - Bajan_Canadian
+  - Bajancanadian
+  - Jeb
+  - Dinnerbone_
+  - Mojang
+  - MinecraftChick
+  - Kingbdogz
+  - C418
+  - xNestorio
+  - Sips_
+  - Ethoslab
+  - Biffa2001
+  - Tfcgamer
+  - Pakratt
+  - Revdaniel
+  - TheMrBojangles
+  - Zisteau
+  - Rtgame
+  - Slimecicle_
+  - Hbomb
+  - Gemini
+  - MrCrainer
+  - Wattles
+  - Minecraft
+  - Steve
+  - Alex
+  - Ari
+  - Kai
+  - Noor
+  - Sunny
+  - Zuri
+  - Makena
+  - Efe
+  - Mizuno
+  - Skeletor
+  - BlackholeAnimals
+  - WaffleWolf
+  - MoonlitTiger
+  - ShadowReaper
+  - CrimsonKnight
+  - FrostByte
+  - IronGolem
+  - EnderDragon
+  - RedstoneKing
+  - DiamondDigger
+  - CreeperSlayer
+  - NetherWalker
+  - PixelMiner
+  - BlockMaster
+  - CobbleStone
+  - DeepslateDave
+  - TheBuilder
+  - SurvivalSam
+  - PvPPro
+  - CrystalKing
+  - LunarGamer
+  - BedWarsKing
+  - SkyWarsPro
+  - HypixelFan
+  - MineCrafter
+  - Builderman
+  - Miner49er
+  - OreSeeker
+  - TreeChopper
+  - FarmerJoe
+  - VillagerBob
+  - WitchHunter
+  - PiglinKing
+  - StriderRider
+  - AxolotlLover
+  - BeeKeeper
+  - FoxFriend
+  - PandaBear
+  - WolfPack
+  - OcelotCat
+  - ParrotPete
+  - DolphinDiver
+  - TurtleTim
+  - GlowSquid
+  - AllayFan
+  - WardenSlayer
+  - SculkKing
+  - ElytraPilot
+  - TridentThrower
+  - MaceMaster
+  - ShieldWall
+  - BowSniper
+  - CrossbowCarl
+  - PotionBrewer
+  - EnchantNerd
+  - AnvilDropper
+  - TNTTim
+  - RedstoneRick
+  - HopperHank
+  - PistonPete
+  - ObserverOwl
+  - ComparatorCal
+  - RepeaterRay
+  - LeverLarry
+  - DispenserDan
+  - DropperDee

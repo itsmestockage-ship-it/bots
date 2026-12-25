@@ -10,7 +10,7 @@ import java.io.File;
 import java.util.*;
 
 public final class Cmd implements CommandExecutor, TabCompleter {
-    private static final List<String> SUB = List.of("gui", "spawn", "remove", "clear", "list", "set", "walk", "kit", "toggle", "fight", "debug", "pause", "inspect", "teach", "style");
+    private static final List<String> SUB = List.of("gui", "spawn", "remove", "clear", "list", "set", "walk", "kit", "toggle", "fight", "debug", "pause", "inspect", "skins", "teach", "style");
     private static final List<String> FIELDS = List.of("skill", "gear", "kit", "disposition", "walk");
 
     static <E extends Enum<E>> E parse(Class<E> c, String s) {
@@ -134,6 +134,7 @@ public final class Cmd implements CommandExecutor, TabCompleter {
                 if (list.isEmpty()) snd.sendMessage("No bots to inspect.");
                 for (BotPlayer b : list) snd.sendMessage(Bots.inspect(b));
             }
+            case "skins" -> snd.sendMessage(SkinPool.stats());
             case "debug" -> snd.sendMessage("Combat debug: " + (Settings.toggle("debug") ? "ON" : "OFF"));
             case "pause" -> snd.sendMessage("Bots paused: " + (Settings.toggle("paused") ? "YES" : "NO"));
             case "teach" -> {

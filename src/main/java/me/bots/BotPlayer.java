@@ -70,10 +70,13 @@ public final class BotPlayer extends ServerPlayer {
                 else if (fallDistance > 0 && (float) fallDistance == before) fallDistance = 0;
                 if (isInWater() || onClimbable()) fallDistance = 0;
             }
+            if (!hasLast || onGround() || isInWater() || onClimbable()) peakY = getY(); else peakY = Math.max(peakY, getY());
             lx = getX(); ly = getY(); lz = getZ(); hasLast = true;
         }
     }
-    private double lx, ly, lz; private boolean hasLast;
+    private double lx, ly, lz, peakY; private boolean hasLast;
+    /** How far we have really fallen (independent of vanilla's fall tracking). Used to guarantee crits and mace smashes. */
+    public float myFall() { return (float) Math.max(0, peakY - getY()); }
 
     /** Connection that swallows every outbound packet. */
     static final class FakeConnection extends Connection {
