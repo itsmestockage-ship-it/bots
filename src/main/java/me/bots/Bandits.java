@@ -7,7 +7,6 @@ import org.bukkit.Material;
 import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.block.Block;
-import org.bukkit.block.BlockFace;
 import org.bukkit.block.Chest;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
@@ -29,13 +28,13 @@ public final class Bandits {
         public long lastSpawn = now();
         public Location chest;
         public Camp(World world, BlockPos center) { this.world = world; this.center = center; }
-        public Location location() { return new Location(world, center.x + 0.5, center.y + 1, center.z + 0.5); }
+        public Location location() { return new Location(world, center.getX() + 0.5, center.getY() + 1, center.getZ() + 0.5); }
     }
 
     public static final List<Camp> ALL = new ArrayList<>();
     private static final Random RND = new Random();
 
-    private static long now() { return Bots.I == null ? 0 : Bots.I.getServer().getTickCount(); }
+    private static long now() { return Bots.I == null ? 0 : Bukkit.getCurrentTick(); }
     public static int maxCamps() { return Bots.I == null ? 2 : Math.max(0, Bots.I.getConfig().getInt("bandit-camps-max", 2)); }
     public static int aggroRange() { return Bots.I == null ? 40 : Math.max(12, Bots.I.getConfig().getInt("bandit-aggro-range", 40)); }
     public static int count() { return ALL.size(); }
@@ -51,7 +50,7 @@ public final class Bandits {
         // prune empty/deleted camps and reinforce existing ones
         for (Iterator<Camp> it = ALL.iterator(); it.hasNext(); ) {
             Camp c = it.next();
-            if (c.world == null || !c.world.isChunkLoaded(c.center.x >> 4, c.center.z >> 4)) { it.remove(); continue; }
+            if (c.world == null || !c.world.isChunkLoaded(c.center.getX() >> 4, c.center.getZ() >> 4)) { it.remove(); continue; }
             int guards = 0;
             for (Iterator<String> mi = c.members.iterator(); mi.hasNext(); ) {
                 String n = mi.next();
@@ -64,7 +63,7 @@ public final class Bandits {
             for (Player p : humans) if (p.getWorld().equals(c.world) && p.getLocation().distanceSquared(c.location()) < 120 * 120) { someoneNear = true; break; }
             if (someoneNear && guards < want && now - c.lastSpawn > 400) {
                 int n = Math.min(want - guards, 2);
-                for (int i = 0; i < n; i++) spawnGuard(c, humans);
+                for (int i = 0; i < n; i++) spawnGuards(c, humans);
                 c.lastSpawn = now;
             }
         }
@@ -95,7 +94,7 @@ public final class Bandits {
                 if (!Bots.isBot(p) && p.getWorld().equals(w) && p.getLocation().distance(cand) < 38) { bad = true; break; }
             }
             if (bad) continue;
-            for (Camp c : ALL) if (c.world.equals(w) && Math.hypot(c.center.x - cx, c.center.z - cz) < 100) { bad = true; break; }
+            for (Camp c : ALL) if (c.world.equals(w) && Math.hypot(c.center.getX() - cx, c.center.getZ() - cz) < 100) { bad = true; break; }
             if (bad) continue;
             int cy = w.getHighestBlockYAt(cx, cz);
             if (findFlat(w, cx, cy, cz)) { spot = new BlockPos(cx, cy, cz); break; }
@@ -126,7 +125,7 @@ public final class Bandits {
 
     /** Raises a small palisade shelter: plank walls with a doorway, campfire, torches, fence posts and a loot chest. */
     private static void build(Camp c) {
-        World w = c.world; int x0 = c.center.x, y0 = c.center.y, z0 = c.center.z;
+        World w = c.world; int x0 = c.center.getX(), y0 = c.center.getY(), z0 = c.center.getZ();
         for (int x = x0 - 4; x <= x0 + 4; x++)
             for (int z = z0 - 4; z <= z0 + 4; z++) {
                 boolean edge = Math.abs(x - x0) == 4 || Math.abs(z - z0) == 4;
@@ -178,7 +177,7 @@ public final class Bandits {
         for (int i = 0; i < n; i++) {
             double ang = RND.nextDouble() * Math.PI * 2;
             int r = 2 + RND.nextInt(3);
-            Location loc = new Location(c.world, c.center.x + 0.5 + Math.cos(ang) * r, c.center.y + 1.05, c.center.z + 0.5 + Math.sin(ang) * r);
+            Location loc = new Location(c.world, c.center.getX() + 0.5 + Math.cos(ang) * r, c.center.getY() + 1.05, c.center.getZ() + 0.5 + Math.sin(ang) * r);
             if (loc.getBlock().isPassable() && loc.clone().add(0, 1, 0).getBlock().isPassable()) {
                 Bots.SpawnReq r2 = new Bots.SpawnReq();
                 r2.disp = Disposition.HOSTILE;
@@ -197,7 +196,7 @@ public final class Bandits {
         if (c == null) return;
         for (String n : c.members) {
             BotPlayer b = Bots.BOTS.get(n.toLowerCase());
-            if (b != null && b.brain != null && !b.isDead()) b.brain.spotBanditTarget(p);
+            if (b != null && b.brain != null && b.isAlive()) b.brain.spotBanditTarget(p);
         }
     }
 

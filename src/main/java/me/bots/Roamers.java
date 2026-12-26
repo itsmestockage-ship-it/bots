@@ -22,7 +22,7 @@ public final class Roamers {
     public static final Set<String> NATURAL = ConcurrentHashMap.newKeySet();
     private static final Random RND = new Random();
 
-    private static long now() { return Bots.I == null ? 0 : Bots.I.getServer().getTickCount(); }
+    private static long now() { return Bots.I == null ? 0 : Bukkit.getCurrentTick(); }
     public static int max() { return Bots.I == null ? 0 : Math.max(0, Bots.I.getConfig().getInt("natural-bots-max", 8)); }
     public static int count() {
         int n = 0;

@@ -147,8 +147,8 @@ public final class Cmd implements CommandExecutor, TabCompleter {
             case "pause" -> snd.sendMessage("Bots paused: " + (Settings.toggle("paused") ? "YES" : "NO"));
             case "camp" -> {
                 if (me == null) return true;
-                Bandits.Camp c = Bandits.generate(me);
-                snd.sendMessage(c == null ? "Could not build a bandit camp nearby (no flat space, or the camp limit was reached)." : "A bandit camp was built nearby.");
+                Bandits.Camp camp = Bandits.generate(me);
+                snd.sendMessage(camp == null ? "Could not build a bandit camp nearby (no flat space, or the camp limit was reached)." : "A bandit camp was built nearby.");
             }
             case "teach" -> {
                 if (me == null || a.length < 2) return true;
