@@ -10,8 +10,8 @@ import java.io.File;
 import java.util.*;
 
 public final class Cmd implements CommandExecutor, TabCompleter {
-    private static final List<String> SUB = List.of("gui", "spawn", "remove", "clear", "list", "set", "walk", "kit", "toggle", "fight", "debug", "pause", "inspect", "skins", "teach", "style");
-    private static final List<String> FIELDS = List.of("skill", "gear", "kit", "disposition", "walk");
+    private static final List<String> SUB = List.of("gui", "spawn", "remove", "clear", "list", "set", "walk", "kit", "toggle", "fight", "debug", "pause", "inspect", "skins", "teach", "style", "camp");
+    private static final List<String> FIELDS = List.of("skill", "gear", "kit", "disposition", "style", "walk");
 
     static <E extends Enum<E>> E parse(Class<E> c, String s) {
         for (E e : c.getEnumConstants()) if (e.name().equalsIgnoreCase(s)) return e;
@@ -55,6 +55,7 @@ public final class Cmd implements CommandExecutor, TabCompleter {
                     Gear g = parse(Gear.class, t); if (g != null) { r.gear = g; continue; }
                     Kind k = parse(Kind.class, t); if (k != null) { r.kind = k; continue; }
                     Disposition d = parse(Disposition.class, t); if (d != null) { r.disp = d; continue; }
+                    CombatStyle cs = parse(CombatStyle.class, t); if (cs != null) { r.style = cs; continue; }
                     if (t.matches("[A-Za-z0-9_]{3,16}")) {   // a player name: spawn a bot that looks like them
                         r.skin = t;
                         if (Bukkit.getPlayerExact(t) != null) { r.cloneFrom = t; r.botName = (t.length() > 11 ? t.substring(0, 11) : t) + "_bot"; }
@@ -95,6 +96,13 @@ public final class Cmd implements CommandExecutor, TabCompleter {
                             else return bad(snd, val);
                         }
                         case "disposition" -> { Disposition d = parse(Disposition.class, val); if (d == null) return bad(snd, val); br.disp = d; }
+                        case "style" -> {
+                            CombatStyle cs = parse(CombatStyle.class, val); if (cs == null) return bad(snd, val);
+                            br.combatStyle = cs;
+                            Kits.give(b.getBukkitEntity(), br.kind, br.gear, br.skill, cs);
+                            if (cs.usesElytra()) Kits.giveElytraGear(b.getBukkitEntity(), Settings.on("elytras"));
+                            if (cs.isTrapper()) Traps.plantInitial(b);
+                        }
                         case "walk" -> br.walk = !val.equalsIgnoreCase("off");
                         default -> { return bad(snd, field); }
                     }
@@ -137,6 +145,11 @@ public final class Cmd implements CommandExecutor, TabCompleter {
             case "skins" -> snd.sendMessage(SkinPool.stats());
             case "debug" -> snd.sendMessage("Combat debug: " + (Settings.toggle("debug") ? "ON" : "OFF"));
             case "pause" -> snd.sendMessage("Bots paused: " + (Settings.toggle("paused") ? "YES" : "NO"));
+            case "camp" -> {
+                if (me == null) return true;
+                Bandits.Camp c = Bandits.generate(me);
+                snd.sendMessage(c == null ? "Could not build a bandit camp nearby (no flat space, or the camp limit was reached)." : "A bandit camp was built nearby.");
+            }
             case "teach" -> {
                 if (me == null || a.length < 2) return true;
                 if (a[1].equalsIgnoreCase("start") && a.length > 2) {
@@ -180,7 +193,8 @@ public final class Cmd implements CommandExecutor, TabCompleter {
                 out.addAll(List.of("1", "2", "3", "5", "10", "random", "skin:", "name:"));
                 for (String k : KitStore.names()) out.add("kit:" + k);
                 for (Player op : Bukkit.getOnlinePlayers()) if (!Bots.isBot(op)) out.add(op.getName());
-                out.addAll(names(Skill.class)); out.addAll(names(Gear.class)); out.addAll(names(Kind.class)); out.addAll(names(Disposition.class));
+                out.addAll(names(Skill.class)); out.addAll(names(Gear.class)); out.addAll(names(Kind.class));
+                out.addAll(names(Disposition.class)); out.addAll(names(CombatStyle.class));
             }
             case "remove", "walk", "style", "inspect" -> {
                 if (a.length == 2) { out.add("all"); out.addAll(botNames()); }
@@ -195,6 +209,7 @@ public final class Cmd implements CommandExecutor, TabCompleter {
                     case "gear" -> out.addAll(names(Gear.class));
                     case "kit" -> { out.addAll(names(Kind.class)); out.addAll(KitStore.names()); }
                     case "disposition" -> out.addAll(names(Disposition.class));
+                    case "style" -> out.addAll(names(CombatStyle.class));
                     case "walk" -> out.addAll(List.of("on", "off"));
                     default -> {}
                 }

@@ -29,6 +29,12 @@ public final class Menus implements Listener {
     private static final Map<UUID, Bots.SpawnReq> REQS = new HashMap<>();
     private static Bots.SpawnReq req(Player p) { return REQS.computeIfAbsent(p.getUniqueId(), k -> new Bots.SpawnReq()); }
     private static final String HINT = "Left click: next   Right click: previous";
+    private static final int[] SET_SLOTS = {
+            10, 11, 12, 13, 14, 15, 16,
+            19, 20, 21, 22, 23, 24, 25,
+            28, 29, 30, 31, 32, 33, 34,
+            37, 38, 39, 40, 41, 42, 43
+    };
 
     // ---------------------------------------------------------------- helpers
     static ItemStack it(Material m, String name, String... lore) { return it(m, NamedTextColor.WHITE, name, lore); }
@@ -86,6 +92,9 @@ public final class Menus implements Listener {
         inv.setItem(13, it(Material.SHIELD, "Behaviour: " + nm(r.disp), "Hostile hunts you, neutral fights back,", "pacifist runs away", HINT));
         inv.setItem(14, it(Material.CHEST, "Kit: " + (r.kitName == null ? "RANDOM LOADOUT" : r.kitName.toUpperCase()), "Use a built-in or saved kit", HINT));
         inv.setItem(15, it(Material.PAPER, "Amount: " + r.count, HINT));
+        inv.setItem(16, it(r.style == null ? Material.COMPASS : r.style.icon,
+                "Style: " + (r.style == null ? "RANDOM MODERN" : r.style.label),
+                r.style == null ? "Random modern PvP style for each bot" : r.style.desc, HINT));
         inv.setItem(31, it(Material.EMERALD_BLOCK, NamedTextColor.GREEN, "SPAWN", "RANDOM = a different roll for every bot"));
         inv.setItem(36, it(Material.ARROW, "Back"));
         p.openInventory(inv);
@@ -115,6 +124,7 @@ public final class Menus implements Listener {
         inv.setItem(14, it(Material.IRON_CHESTPLATE, "Gear: " + br.gear, HINT));
         inv.setItem(15, it(Material.IRON_SWORD, "Role: " + br.kind, HINT));
         inv.setItem(16, it(Material.SHIELD, "Behaviour: " + br.disp, HINT));
+        inv.setItem(17, it(br.combatStyle.icon, NamedTextColor.AQUA, "Style: " + br.combatStyle.label, br.combatStyle.desc, HINT));
         inv.setItem(19, it(Material.LEATHER_BOOTS, "Walk-only mode: " + (br.walk ? "ON" : "OFF"), "Wanders around and never fights"));
         inv.setItem(20, it(Material.GOLDEN_APPLE, "Heal and refill", "Full health, fresh loadout"));
         inv.setItem(21, it(Material.CHEST, NamedTextColor.GOLD, "Equip a kit", "Pick a kit for this bot"));
@@ -122,15 +132,14 @@ public final class Menus implements Listener {
         p.openInventory(inv);
     }
     static void openSettings(Player p) {
-        Inventory inv = make(Screen.SETTINGS, null, null, 45, "Settings");
-        int[] slots = {10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 24, 25, 28, 29, 30, 31, 32, 33, 34, 37, 38, 39};
+        Inventory inv = make(Screen.SETTINGS, null, null, 54, "Settings");
         int i = 0;
         for (Settings.Toggle t : Settings.ALL.values()) {
-            if (i >= slots.length) break;
+            if (i >= SET_SLOTS.length) break;
             ItemStack s = it(t.icon, t.value ? NamedTextColor.GREEN : NamedTextColor.RED, t.name + ": " + (t.value ? "ON" : "OFF"), t.desc, "Click to toggle");
-            inv.setItem(slots[i++], s);
+            inv.setItem(SET_SLOTS[i++], s);
         }
-        inv.setItem(40, it(Material.ARROW, "Back"));
+        inv.setItem(49, it(Material.ARROW, "Back"));
         p.openInventory(inv);
     }
     /** ctx: "browse", "me", "all" or "bot:<name>". */
@@ -187,10 +196,12 @@ public final class Menus implements Listener {
                         r.kitName = opts.get(i);
                     }
                     case 15 -> { int[] opts = {1, 2, 3, 5, 10, 20}; int i = 0; for (int k = 0; k < opts.length; k++) if (opts[k] == r.count) i = k; i = (i + (back ? opts.length - 1 : 1)) % opts.length; r.count = opts[i]; }
+                    case 16 -> r.style = cycle(CombatStyle.values(), r.style, back);
                     case 36 -> { openMain(p); return; }
                     case 31 -> {
                         Bots.SpawnReq copy = new Bots.SpawnReq();
-                        copy.skill = r.skill; copy.gear = r.gear; copy.kind = r.kind; copy.disp = r.disp; copy.count = r.count; copy.kitName = r.kitName;
+                        copy.skill = r.skill; copy.gear = r.gear; copy.kind = r.kind; copy.disp = r.disp; copy.style = r.style;
+                        copy.count = r.count; copy.kitName = r.kitName;
                         Bots.spawn(Cmd.spawnPoint(p), copy);
                         p.closeInventory(); return;
                     }
@@ -215,6 +226,13 @@ public final class Menus implements Listener {
                     case 14 -> { br.gear = cycle(Gear.values(), br.gear, back); if (br.gear == null) br.gear = Gear.NONE; Kits.give(b.getBukkitEntity(), br.kind, br.gear, br.skill); }
                     case 15 -> { br.kind = cycle(Kind.values(), br.kind, back); if (br.kind == null) br.kind = Kind.SWORD; Kits.give(b.getBukkitEntity(), br.kind, br.gear, br.skill); }
                     case 16 -> { br.disp = cycle(Disposition.values(), br.disp, back); if (br.disp == null) br.disp = Disposition.HOSTILE; }
+                    case 17 -> {
+                        br.combatStyle = cycle(CombatStyle.values(), br.combatStyle, back);
+                        if (br.combatStyle == null) br.combatStyle = CombatStyle.CLASSIC;
+                        Kits.give(b.getBukkitEntity(), br.kind, br.gear, br.skill, br.combatStyle);
+                        if (br.combatStyle.usesElytra()) Kits.giveElytraGear(b.getBukkitEntity(), Settings.on("elytras"));
+                        if (br.combatStyle.isTrapper()) Traps.plantInitial(b);
+                    }
                     case 19 -> br.walk = !br.walk;
                     case 20 -> {
                         b.getBukkitEntity().setHealth(20); b.getBukkitEntity().setFoodLevel(20);
@@ -227,12 +245,15 @@ public final class Menus implements Listener {
                 openBot(p, h.bot);
             }
             case SETTINGS -> {
-                if (slot == 40) { openMain(p); return; }
-                int[] slots = {10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 24, 25, 28, 29, 30, 31, 32, 33, 34, 37, 38, 39};
+                if (slot == 49) { openMain(p); return; }
                 int i = 0;
                 for (Settings.Toggle t : Settings.ALL.values()) {
-                    if (i >= slots.length) break;
-                    if (slots[i++] == slot) { Settings.toggle(t.key); openSettings(p); return; }
+                    if (i >= SET_SLOTS.length) break;
+                    if (SET_SLOTS[i++] == slot) {
+                        Settings.toggle(t.key);
+                        if (t.key.equals("bandits") && !t.value) Bandits.clear();
+                        openSettings(p); return;
+                    }
                 }
             }
             case KITS -> {

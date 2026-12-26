@@ -38,6 +38,11 @@ public final class Settings {
         add("fear-violence", "Fear violence", "Pacifists flee or hide after seeing a bot get attacked", Material.SKELETON_SKULL, true);
         add("potions", "Potions", "Bots pot up before fights, heal with potions and use escape potions", Material.SPLASH_POTION, true);
         add("mole-escape", "Tunnel escape", "Fleeing bots dig a 1x1 tunnel into a hill and patch it shut behind them", Material.IRON_SHOVEL, true);
+        add("combat-styles", "Modern PvP styles", "Random bots specialise in cart, mace, elytra mace and trapper PvP", Material.MINECART, true);
+        add("traps", "5x5 ground traps", "Trappers plant pressure-plate traps in loaded chunks and pull them when you step in", Material.STONE_PRESSURE_PLATE, true);
+        add("bandits", "Bandit camps", "Camps spawn in the world; bandits hunt you on sight unless you are invisible", Material.CAMPFIRE, true);
+        add("natural-spawning", "Natural bot spawning", "Bots roam the world with random dispositions, skills and gear", Material.OAK_SAPLING, true);
+        add("elytras", "Elytra roaming", "Roaming and stacked bots glide with elytras and dive with maces", Material.ELYTRA, true);
         add("debug", "Combat debug", "Ops see damage, crit and cooldown numbers for bot hits", Material.SPYGLASS, false);
         add("paused", "Pause all bots", "Freezes every bot's AI", Material.CLOCK, false);
     }

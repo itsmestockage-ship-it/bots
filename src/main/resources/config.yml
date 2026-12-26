@@ -1,5 +1,8 @@
 # Bots configuration. Feature toggles live under "settings:" and are easiest to change in the /bot menu.
 aggro-range: 24                   # how far hostile bots notice players (blocks)
+natural-bots-max: 8               # maximum number of naturally spawned roaming bots
+bandit-camps-max: 2               # maximum number of bandit camps in loaded chunks
+bandit-aggro-range: 40            # how far bandits spot a player (invisible players are ignored)
 death-ban-radius: 64              # with Death ban ON: players within this many blocks hear the wither sound
 skins-from-server-players: true   # also use the skins of players who have joined your server
 skins-prefetch: true              # slowly download every skin in the background (one every 12 s) so there is always variety

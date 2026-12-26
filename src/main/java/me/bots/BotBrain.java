@@ -20,9 +20,13 @@ import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Sound;
+import org.bukkit.Tag;
 import org.bukkit.World;
 import org.bukkit.craftbukkit.entity.CraftEntity;
+import org.bukkit.entity.AbstractArrow;
+import org.bukkit.entity.Arrow;
 import org.bukkit.entity.Item;
+import org.bukkit.entity.Minecart;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Monster;
 import org.bukkit.entity.Player;
@@ -36,6 +40,7 @@ import org.bukkit.util.Vector;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
@@ -56,6 +61,9 @@ public final class BotBrain {
     private final BotPlayer bot;
     private final Random rnd = new Random();
     public Skill skill; public Gear gear; public Kind kind; public Disposition disp;
+    public CombatStyle combatStyle = CombatStyle.CLASSIC;
+    public boolean bandit, roaming;
+    public Bandits.Camp camp;
     public final Personality pers;
     public Style style; public boolean walk;
     final Navigator nav; final Builder build;
@@ -86,6 +94,12 @@ public final class BotBrain {
     private Vec3 fleeDir;
     private BlockPos scoopPos;
 
+    // modern styles: carts, crossbows, elytra flights and ground traps
+    private int cartCd, cartUntil = -999, xbowCd, xbowCharge, elytraCd = 200, elytraTime, lastAlert = -999;
+    private boolean trapBaiting, trapChasing;
+    private Traps.Trap trapGoal;
+    private Vec3 roamGoal;
+
     public BotBrain(BotPlayer bot, Skill s, Gear g, Kind k, Disposition d, Personality p) {
         this.bot = bot; this.skill = s; this.gear = g; this.kind = k; this.disp = d; this.pers = p;
         this.nav = new Navigator(bot);
@@ -99,6 +113,23 @@ public final class BotBrain {
         if (disp == Disposition.HOSTILE || disp == Disposition.DUMMY) return;
         if (disp == Disposition.NEUTRAL && power(me()) >= 0.45) return;
         fearOf = aggressor.getUniqueId(); fearUntil = t + 2400;
+    }
+    public boolean inCombat() { return lastMode == Mode.COMBAT; }
+
+    /** A trap belonging to this bot was pulled: stop baiting and rush the victim. */
+    public void trapDone() { trapGoal = null; trapBaiting = false; trapChasing = false; }
+    public void trapPulled(Player victim, Traps.Trap trap) {
+        provoker = victim.getUniqueId(); provokedAt = t; hurtAt = t;
+        target = victim;
+        trapGoal = trap; trapBaiting = false; trapChasing = true;
+        engage = 0; baitLeft = 0; hit = Hit.SPRINT;
+        nav.clear(); build.stop();
+    }
+    /** A bandit spotted an intruder: its camp mates immediately join the hunt. */
+    public void spotBanditTarget(Player p) {
+        if (p == null || !p.isValid() || p.hasPotionEffect(PotionEffectType.INVISIBILITY)) return;
+        provoker = p.getUniqueId(); provokedAt = t; target = p;
+        lastKnown = handle(p).position(); lastSensed = t;
     }
 
     // ===================================================================== main tick
@@ -127,6 +158,9 @@ public final class BotBrain {
         if (bot.isUsingItem() && guardLeft > 0 && shieldOnCooldown(me)) { bot.stopUsingItem(); guardLeft = 0; }
         syncWeaponStats(me);
         if (webWaterCd > 0) webWaterCd--;
+        if (cartCd > 0) cartCd--;
+        if (xbowCd > 0) xbowCd--;
+        if (elytraCd > 0) elytraCd--;
         if (disp == Disposition.DUMMY) { dummyTick(me); finish(); return; }
         if (webEscape(me)) { survival(); finish(); return; }
 
@@ -148,6 +182,8 @@ public final class BotBrain {
             default -> idle(me);
         }
         survival();
+        vehicleTick(me, mode == Mode.COMBAT);
+        elytraTick(me, mode == Mode.COMBAT);
         finish();
     }
     private void finish() {
@@ -244,12 +280,13 @@ public final class BotBrain {
     /** Which weapon fits this moment? Every role mostly uses its own weapon but also the others. */
     private W pickWeapon(Player me, LivingEntity tgt, double d) {
         boolean sword = has(me, W.SWORD), axe = has(me, W.AXE);
-        boolean mace = has(me, W.MACE) && Settings.on("wind-charges") && hotbarSlot(me, Material.WIND_CHARGE) >= 0;
+        boolean mace = has(me, W.MACE) && (combatStyle.isMace() || (Settings.on("wind-charges") && hotbarSlot(me, Material.WIND_CHARGE) >= 0));
         boolean bow = has(me, W.BOW) && me.getInventory().contains(Material.ARROW);
         boolean blocking = tgt instanceof Player tp && tp.isBlocking();
         boolean shieldDown = tgt instanceof Player tp2 && tp2.hasCooldown(Material.SHIELD);
         if (blocking) blockSeen++; else blockSeen = Math.max(0, blockSeen - 2);
 
+        if (combatStyle.isMace() && mace && (d < 14 || !bot.onGround())) return W.MACE;                   // dedicated mace fighters
         if (kind == Kind.ARCHER && bow && (d > 5.5 || (tgt.getHealth() <= 5 && d > 1.5))) return W.BOW;   // shoot from range, or finish you off
         if (bot.isUsingItem() || eating) return plan != null ? plan : W.SWORD;
         if (shieldDown && mace) return W.MACE;                      // stun slam: shield is disabled, now smash
@@ -286,22 +323,30 @@ public final class BotBrain {
         LivingEntity playerTarget = null;
         if (provoked) playerTarget = prov;
         else if (disp == Disposition.HOSTILE) {
-            if (target instanceof Player && valid(me, target) && !ignored(target)) playerTarget = target;
+            if (target instanceof Player && valid(me, target) && !ignored(target)
+                    && !(bandit && target.hasPotionEffect(PotionEffectType.INVISIBILITY))) playerTarget = target;
             else {
+                double range = bandit || roaming ? Math.max(Bots.aggro, Bandits.aggroRange()) : Bots.aggro;
                 double bd = Double.MAX_VALUE;
                 for (Player p : me.getWorld().getPlayers()) {
                     if (p == me || !valid(me, p) || ignored(p)) continue;
                     if (Bots.isBot(p) && !Settings.on("fight-bots")) continue;
                     Entity pe = handle(p);
                     double dd = bot.distanceToSqr(pe);
-                    boolean seen = dd < Bots.aggro * Bots.aggro && bot.hasLineOfSight(pe);
-                    boolean heard = dd < 100 || (dd < 400 && Bots.noisy(p, 40));
+                    boolean invisible = p.hasPotionEffect(PotionEffectType.INVISIBILITY);
+                    // bandits and roamers hunt anyone they spot; invisibility hides you unless you bump into them
+                    boolean seen = dd < range * range && bot.hasLineOfSight(pe) && (!invisible || dd < 16);
+                    boolean heard = !invisible && (dd < 100 || (dd < 400 && Bots.noisy(p, 40)));
                     if ((seen || heard) && dd < bd) { bd = dd; playerTarget = p; }
                 }
             }
         } else {
             LivingEntity fear = fearEntity(me);                          // only fear someone who was seen attacking a bot
             if (fear != null && bot.distanceTo(handle(fear)) < 20) playerTarget = fear;
+        }
+        if (bandit && camp != null && playerTarget instanceof Player tp && !Bots.isBot(tp)
+                && !tp.hasPotionEffect(PotionEffectType.INVISIBILITY) && t - lastAlert > 60) {
+            lastAlert = t; Bandits.alert(camp, tp);
         }
         LivingEntity pick = playerTarget;
         if (mob != null && (playerTarget == null || mob.getLocation().distanceSquared(me.getLocation()) < playerTarget.getLocation().distanceSquared(me.getLocation())))
@@ -402,6 +447,7 @@ public final class BotBrain {
         targetVel = prevTargetPos == null ? Vec3.ZERO : pos.subtract(prevTargetPos);
         prevTargetPos = pos;
         if (!sensed) { search(me, tgt); return; }
+        if (trapCombat(me, tgt, d)) return;
 
         diveWanted = bot.isInWater() && te.getY() + 0.5 < bot.getY();
         if (blunderLeft > 0) blunderLeft--; else if (rnd.nextFloat() < skill.blunder / 20f) blunderLeft = 3 + rnd.nextInt(8);
@@ -415,6 +461,12 @@ public final class BotBrain {
             bot.startUsingItem(InteractionHand.OFF_HAND); guardLeft = 26; maceGuardUntil = t + 30;
         }
 
+        // X-bow cart: load and fire a crossbow while rolling (or from range)
+        if (combatStyle == CombatStyle.XBOW_CART && Settings.on("combat-styles") && d > 3.5 && d < 26 && los
+                && hotbarSlot(me, Material.CROSSBOW) >= 0 && me.getInventory().contains(Material.ARROW)) {
+            shootXbow(me, tgt, te, d, los);
+            return;
+        }
         W w = pickWeapon(me, tgt, d);
         if (w != W.BOW && draw > 0 && bot.isUsingItem() && me.getInventory().getItemInMainHand().getType() == Material.BOW) {   // never keep a bow drawn once we switched to melee
             bot.stopUsingItem(); draw = 0; bowCd = 10;
@@ -449,6 +501,7 @@ public final class BotBrain {
             aim(te, false);
         }
 
+        if (combatStyle.isMace() && Settings.on("combat-styles")) maceDive(me, te, d);
         if (plan == W.MACE && d < 8 && bot.onGround() && swapCd == 0) windBoost(me);
         if (skill.pearls && Settings.on("pearls") && d > 14 && pearlCd <= 0) throwPearl(me, te, d);
 
@@ -595,6 +648,198 @@ public final class BotBrain {
         if (me.getInventory().getItemInMainHand().getType() != Material.BOW) return;
         if (!bot.isUsingItem()) { if (--bowCd <= 0) { bot.startUsingItem(InteractionHand.MAIN_HAND); draw = 0; } }
         else if (++draw >= 20 + rnd.nextInt(4)) { bot.releaseUsingItem(); bowCd = 4 + rnd.nextInt(6); draw = 0; }
+    }
+
+    // ===================================================================== modern styles (traps, carts, x-bow, maces, elytras)
+    /** Trapper: herd a player onto a 5x5 pressure-plate pad and let Traps.tick decide when to spring it. */
+    private boolean trapCombat(Player me, LivingEntity tgt, double d) {
+        if (!Settings.on("traps") || !Settings.on("combat-styles") || !combatStyle.isTrapper()) {
+            trapBaiting = false; trapChasing = false; return false;
+        }
+        if (trapGoal != null && trapGoal.state != Traps.State.ARMED && !trapChasing) trapDone();
+        if (!trapBaiting && !trapChasing && tgt instanceof Player p && !Bots.isBot(p)
+                && !p.hasPotionEffect(PotionEffectType.INVISIBILITY)) {
+            Traps.Trap nearPlayer = Traps.nearPlayer(p, 18);
+            Traps.Trap nearBot = Traps.nearest(bot, 44);
+            if (nearPlayer != null && nearBot != null && nearPlayer.owner.equalsIgnoreCase(bot.botName)) {
+                trapGoal = nearPlayer; trapBaiting = true;
+                Bots.debug(bot.botName + " is baiting a player toward its 5x5 trap");
+            }
+        }
+        if (!trapBaiting || trapGoal == null) return false;
+        Entity te = handle(tgt);
+        Location pad = trapGoal.location();
+        aim(te, false);
+        if (d > 16) { approach(me, te, d); return true; }
+        Vec3 fromPad = new Vec3(te.getX() - pad.getX(), 0, te.getZ() - pad.getZ());
+        double len = fromPad.length();
+        fromPad = len < 0.1 ? new Vec3(1, 0, 0) : fromPad.scale(1 / len);
+        Vec3 stand = new Vec3(pad.getX() + fromPad.x * 4.5, bot.getY(), pad.getZ() + fromPad.z * 4.5);
+        nav.clear(); build.stop();
+        Vec3 toStand = stand.subtract(bot.position());
+        if (toStand.horizontalDistanceSqr() > 4) steer(toStand, 0.8f);
+        else steer(fromPad.scale(-0.5), 0.45f);        // creep toward the pad while facing the player
+        bot.setSprinting(false);
+        engage = Math.max(engage, 12);                  // hold swings while herding
+        return true;
+    }
+
+    /** X-bow cart: charge a crossbow, then fire a real arrow projectile from the cart or while strafing. */
+    private void shootXbow(Player me, LivingEntity tgt, Entity te, double d, boolean los) {
+        aim(te, true);
+        if (!los || d > 26) { if (bot.isUsingItem()) bot.stopUsingItem(); approach(me, te, d); return; }
+        nav.clear();
+        int s = hotbarSlot(me, Material.CROSSBOW);
+        if (s < 0) return;
+        me.getInventory().setHeldItemSlot(s);
+        if (me.getVehicle() == null) {
+            Vec3 to = te.position().subtract(bot.position());
+            Vec3 n = new Vec3(to.x, 0, to.z);
+            n = n.lengthSqr() < 1e-6 ? Vec3.ZERO : n.normalize();
+            Vec3 tan = new Vec3(-n.z, 0, n.x);
+            double radial = d < 9 ? -0.8 : d > 16 ? 0.5 : 0;
+            steer(n.scale(radial).add(tan.scale(strafeDir * 0.6)), 1f);
+        }
+        bot.setSprinting(false);
+        if (!bot.isUsingItem()) {
+            if (xbowCd <= 0) { bot.startUsingItem(InteractionHand.MAIN_HAND); xbowCharge = 0; }
+        } else if (++xbowCharge >= 20) {
+            bot.stopUsingItem();
+            fireXbow(me, te);
+            xbowCd = 36 + rnd.nextInt(18);
+            xbowCharge = 0;
+        }
+    }
+    private void fireXbow(Player me, Entity te) {
+        Location eye = me.getEyeLocation();
+        double d = bot.distanceTo(te), lead = d / 45.0;
+        Vector to = new Vector(te.getX() + targetVel.x * lead - eye.getX(),
+                te.getY() + te.getBbHeight() * 0.55 + targetVel.y * lead - eye.getY(),
+                te.getZ() + targetVel.z * lead - eye.getZ());
+        Vector dir = to.normalize();
+        Arrow a = me.getWorld().spawnArrow(eye.clone().add(dir.clone().multiply(0.6)), dir.multiply(3.0), 1.0f, 0.0f);
+        a.setShooter(me);
+        a.setPickupStatus(AbstractArrow.PickupStatus.DISALLOWED);
+        me.getWorld().playSound(me.getLocation(), Sound.ITEM_CROSSBOW_SHOOT, 1f, 1f);
+        bot.swing(InteractionHand.MAIN_HAND, true);
+    }
+
+    /** Mace PvP: launch with a wind charge, then dive toward the target so the smash lands on them. */
+    private void maceDive(Player me, Entity te, double d) {
+        if (!Settings.on("wind-charges") || !has(me, W.MACE)) return;
+        if (bot.onGround() && d > 3 && d < 13 && t - lastLaunch > 60 && rnd.nextFloat() < 0.05f) { windBoost(me); return; }
+        if (!bot.onGround() && bot.getDeltaMovement().y < 0) {
+            Vec3 to = te.position().subtract(bot.position());
+            if (to.horizontalDistanceSqr() > 0.5) steer(new Vec3(to.x, 0, to.z).normalize(), 0.9f);
+            lookAt(te.position().add(0, 0.6, 0), 0.5f);
+            bot.fallDistance = (float) Math.max(bot.fallDistance, bot.myFall());
+            if (plan != W.MACE) { plan = W.MACE; planUntil = t + 20; }
+        }
+    }
+
+    /** Cart PvP / X-bow cart / Insta carts: ride minecarts into combat and ram past the target. */
+    private void vehicleTick(Player me, boolean combat) {
+        org.bukkit.entity.Entity veh = me.getVehicle();
+        if (veh instanceof Minecart cart) {
+            boolean done = !combat || t >= cartUntil
+                    || (target != null && target.isValid() && bot.distanceTo(handle(target)) < 2.4 && combatStyle != CombatStyle.INSTA_CART);
+            if (done) { me.leaveVehicle(); cart.remove(); cartUntil = -999; return; }
+            Vec3 goal = target != null && target.isValid() ? handle(target).position() : null;
+            Vec3 dir = goal == null
+                    ? new Vec3(-Math.sin(Math.toRadians(bot.getYRot())), 0, Math.cos(Math.toRadians(bot.getYRot())))
+                    : new Vec3(goal.x - bot.getX(), 0, goal.z - bot.getZ());
+            if (dir.lengthSqr() > 1e-4) {
+                dir = dir.normalize();
+                double speed = combatStyle == CombatStyle.INSTA_CART ? 1.55 : 1.25;
+                cart.setVelocity(new Vector(dir.x * speed, cart.getVelocity().getY() * 0.5, dir.z * speed));
+                float ty = (float) (Mth.atan2(dir.z, dir.x) * 57.29578) - 90f;
+                bot.setYRot(ty); bot.setYHeadRot(ty);
+            }
+            return;
+        }
+        if (!combat || !Settings.on("combat-styles") || !combatStyle.isCart() || cartCd > 0
+                || target == null || !target.isValid() || !bot.onGround()) return;
+        double d = bot.distanceTo(handle(target));
+        boolean insta = combatStyle == CombatStyle.INSTA_CART;
+        boolean webbed = me.getWorld().getBlockAt(bot.blockPosition().getX(), bot.blockPosition().getY(), bot.blockPosition().getZ()).getType() == Material.COBWEB;
+        boolean chance = insta
+                ? ((d < 8 && rnd.nextFloat() < 0.025f) || (t - hurtAt < 4 && d < 12 && rnd.nextFloat() < 0.4f) || webbed)
+                : (d > 5 && d < 22 && rnd.nextFloat() < 0.06f);
+        if (!chance) return;
+        BlockPos feet = bot.blockPosition();
+        Location railPos = new Location(me.getWorld(), feet.getX(), feet.getY(), feet.getZ());
+        org.bukkit.block.Block railBlock = railPos.getBlock();
+        if (railBlock.getType() != Material.RAIL && railBlock.getType() != Material.POWERED_RAIL) {
+            if (!me.getInventory().contains(Material.RAIL)) return;
+            if (!build.placeMat(feet, Material.RAIL)) {
+                if (!(railBlock.isEmpty() || railBlock.isReplaceable())) return;
+                me.getInventory().removeItem(new ItemStack(Material.RAIL, 1));
+                railBlock.setType(Material.RAIL);
+                me.getWorld().playSound(railPos, Sound.BLOCK_STONE_PLACE, 0.9f, 1f);
+                bot.swing(InteractionHand.MAIN_HAND);
+            }
+        }
+        if (!me.getInventory().contains(Material.MINECART)) return;
+        Location spawnAt = new Location(me.getWorld(), feet.getX() + 0.5, feet.getY() + 0.35, feet.getZ() + 0.5);
+        Minecart cart = (Minecart) me.getWorld().spawnEntity(spawnAt, org.bukkit.entity.EntityType.MINECART);
+        me.getInventory().removeItem(new ItemStack(Material.MINECART, 1));
+        if (!cart.addPassenger(me)) { cart.remove(); return; }
+        me.getWorld().playSound(spawnAt, Sound.BLOCK_METAL_PLACE, 1f, 1f);
+        cartUntil = t + (insta ? 90 : 200);
+        cartCd = insta ? 120 : 260;
+        Bots.debug(bot.botName + " dropped an " + (insta ? "insta cart" : "cart") + " (" + combatStyle.label + ")");
+    }
+
+    /** Elytra roaming: launch with a wind charge, glide across the world, and dive onto targets with the mace. */
+    private void elytraTick(Player me, boolean combat) {
+        if (!Settings.on("elytras") || !Settings.on("combat-styles")) return;
+        ItemStack chest = me.getInventory().getChestplate();
+        if (chest == null || chest.getType() != Material.ELYTRA) return;
+        if (bot.isFallFlying()) {
+            elytraTime++;
+            Entity te = target != null && target.isValid() && !target.isDead() ? handle(target) : null;
+            double altitude = bot.getY() - me.getWorld().getHighestBlockYAt((int) bot.getX(), (int) bot.getZ());
+            Vec3 goal;
+            if (combat && te != null) {
+                double hd = Math.hypot(te.getX() - bot.getX(), te.getZ() - bot.getZ());
+                if (combatStyle == CombatStyle.ELYTRA_MACE && hd < 8 && bot.getY() - te.getY() > 6) {
+                    bot.stopFallFlying();
+                    elytraCd = 220;
+                    lookAt(te.position().add(0, 0.8, 0), 0.8f);
+                    return;
+                }
+                goal = te.position().add(0, combatStyle == CombatStyle.ELYTRA_MACE ? 10 : 4, 0);
+            } else {
+                if (roamGoal == null || bot.position().distanceToSqr(roamGoal) < 100 || elytraTime > 500) {
+                    double ang = rnd.nextDouble() * Math.PI * 2, r = 60 + rnd.nextDouble() * 80;
+                    roamGoal = bot.position().add(Math.cos(ang) * r, 12 + rnd.nextDouble() * 14, Math.sin(ang) * r);
+                    elytraTime = 0;
+                }
+                goal = roamGoal;
+            }
+            if (altitude < 4 || elytraTime > 650) { bot.stopFallFlying(); elytraCd = 300; return; }
+            Vec3 to = goal.subtract(bot.position());
+            double h = Math.hypot(to.x, to.z);
+            float ty = (float) (Mth.atan2(to.z, to.x) * 57.29578) - 90f;
+            float tp = Mth.clamp((float) (-(to.y / Math.max(8, h)) * 55), -25f, 20f);
+            turnTo(ty, tp, 45f, 0.4f);
+            Vec3 v = bot.getDeltaMovement();
+            if (Math.hypot(v.x, v.z) < 1.0) {
+                Vec3 f = bot.getLookAngle();
+                bot.setDeltaMovement(v.x + f.x * 0.25, v.y, v.z + f.z * 0.25);
+            }
+            return;
+        }
+        if (!bot.onGround() && elytraCd < 180) bot.tryToStartFallFlying();
+        if (!bot.onGround() || elytraCd > 0) return;
+        boolean wantLaunch = combat && combatStyle == CombatStyle.ELYTRA_MACE && target != null && target.isValid()
+                && bot.distanceTo(handle(target)) > 10 && bot.distanceTo(handle(target)) < 42;
+        if (!combat && (roaming || combatStyle == CombatStyle.ELYTRA_MACE)) wantLaunch = rnd.nextInt(350) == 0;
+        if (wantLaunch && Settings.on("wind-charges") && hotbarSlot(me, Material.WIND_CHARGE) >= 0) {
+            windBoost(me);
+            elytraCd = 180;
+            elytraTime = 0;
+        }
     }
 
     // ===================================================================== item tricks (real item use = real animation)
@@ -964,10 +1209,12 @@ public final class BotBrain {
         if (chopLog == null) { wanderLeft = 0; return; }
         ServerLevel lv = bot.serverLevel();
         if (lv.getBlockState(chopLog).isAir()) {
+            collectLogs(me);                       // take the dropped logs right away (even ones stuck up in the canopy)
             chopped++;
             chopLog = chopped < 12 ? nextLog(chopLog) : null;
             if (chopLog == null) {
                 if (Settings.on("crafting")) Crafter.craft(bot);
+                collectLogs(me);
                 forceLoot = true; wanderLeft = 0; build.stop();
             }
             return;
@@ -981,7 +1228,44 @@ public final class BotBrain {
             if (nav.wantJump()) bot.setJumping(true);
         } else {
             nav.clear();
+            // Break through leaves in the way first: bots should not get stuck staring at a leaf wall.
+            BlockPos leaf = leafInWay(chopLog);
+            if (leaf != null) {
+                if (!build.mineBlock(leaf)) { chopLog = null; wanderLeft = 0; }
+                return;
+            }
             if (!build.mineBlock(chopLog)) { chopLog = null; wanderLeft = 0; }
+        }
+    }
+    /** First leaf blocking the line to the log, or a leaf hugging the log (so the next log is exposed). */
+    private BlockPos leafInWay(BlockPos target) {
+        ServerLevel lv = bot.serverLevel();
+        Vec3 from = bot.getEyePosition(), to = Vec3.atCenterOf(target);
+        BlockPos nearest = null; double best = Double.MAX_VALUE;
+        for (int i = 1; i <= 12; i++) {
+            BlockPos p = BlockPos.containing(from.lerp(to, i / 12.0));
+            if (lv.getBlockState(p).is(BlockTags.LEAVES)) {
+                double dd = p.distSqr(bot.blockPosition());
+                if (dd < best) { best = dd; nearest = p; }
+            }
+        }
+        if (nearest != null) return nearest;
+        BlockPos[] around = {target.above(), target.north(), target.south(), target.east(), target.west(), target.above().north(), target.above().east()};
+        for (BlockPos q : around) if (lv.getBlockState(q).is(BlockTags.LEAVES)) return q;
+        return null;
+    }
+    /** Picks up every dropped log around the bot so chopped wood actually ends up in its inventory. */
+    private void collectLogs(Player me) {
+        for (org.bukkit.entity.Entity e : me.getNearbyEntities(16, 16, 16)) {
+            if (!(e instanceof Item it) || !it.isValid()) continue;
+            ItemStack st = it.getItemStack();
+            if (st == null || !Tag.LOGS.isTagged(st.getType())) continue;
+            Map<Integer, ItemStack> left = me.getInventory().addItem(st.clone());
+            if (left.isEmpty()) { it.remove(); continue; }
+            int rem = 0;
+            for (ItemStack s : left.values()) if (s != null) rem += s.getAmount();
+            if (rem == 0) it.remove();
+            else if (rem < st.getAmount()) { ItemStack rest = st.clone(); rest.setAmount(rem); it.setItemStack(rest); }
         }
     }
     private BlockPos nextLog(BlockPos p) {

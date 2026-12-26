@@ -30,7 +30,8 @@ public final class Kits {
     private static int armorBase(Gear g) { return switch (g) { case NONE -> -1; case LEATHER -> 0; case IRON -> 3; case DIAMOND -> 4; case NETHERITE -> 5; }; }
     private static int weaponBase(Gear g) { return switch (g) { case NONE -> 0; case LEATHER -> 1; case IRON -> 3; case DIAMOND -> 4; case NETHERITE -> 5; }; }
 
-    public static void give(Player p, Kind k, Gear g, Skill s) {
+    public static void give(Player p, Kind k, Gear g, Skill s) { give(p, k, g, s, CombatStyle.CLASSIC); }
+    public static void give(Player p, Kind k, Gear g, Skill s, CombatStyle style) {
         Random r = new Random();
         PlayerInventory inv = p.getInventory();
         inv.clear();
@@ -121,7 +122,54 @@ public final class Kits {
         }
         if (r.nextDouble() < 0.25 + sk * 0.10) inv.setItem(ps++, pot(PotionType.INVISIBILITY));
         if (sk <= 1 && r.nextDouble() < 0.25) inv.setItem(ps++, pot(PotionType.SWIFTNESS));
+
+        // ---- modern combat style loadouts: everything the style needs is in the inventory from spawn ----
+        if (style != null) {
+            if (style.isMace()) {
+                inv.setItem(0, new ItemStack(Material.MACE));
+                inv.setItem(6, new ItemStack(Material.WIND_CHARGE, 14 + r.nextInt(14)));
+            }
+            if (style == CombatStyle.XBOW_CART) {
+                ItemStack xbow = new ItemStack(Material.CROSSBOW);
+                if (sk >= 1) xbow.addUnsafeEnchantment(Enchantment.QUICK_CHARGE, 1 + Math.min(2, sk - 1));
+                putFirstFree(inv, xbow);
+                putFirstFree(inv, new ItemStack(Material.ARROW, 32 + r.nextInt(24)));
+            }
+            if (style.isCart()) {
+                putFirstFree(inv, new ItemStack(Material.MINECART, style == CombatStyle.INSTA_CART ? 3 : 1));
+                putFirstFree(inv, new ItemStack(Material.RAIL, style == CombatStyle.INSTA_CART ? 24 : 12));
+                if (style == CombatStyle.INSTA_CART) putFirstFree(inv, new ItemStack(Material.WIND_CHARGE, 4 + r.nextInt(6)));
+            }
+            if (style.isTrapper()) {
+                putFirstFree(inv, new ItemStack(Material.COBBLESTONE, 32 + r.nextInt(32)));
+                putFirstFree(inv, new ItemStack(Material.COBWEB, 8 + r.nextInt(8)));
+                putFirstFree(inv, new ItemStack(Material.STONE_PRESSURE_PLATE, 2));
+                putFirstFree(inv, new ItemStack(Material.LEVER, 2));
+            }
+        }
         inv.setHeldItemSlot(0);
+    }
+
+    /** Puts an item in the first free hotbar/inventory slot (used for style-specific gear). */
+    private static void putFirstFree(PlayerInventory inv, ItemStack item) {
+        int[] slots = {2, 3, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 0, 1, 4, 5, 7};
+        for (int s : slots) {
+            ItemStack cur = inv.getItem(s);
+            if (cur == null || cur.getType() == Material.AIR) { inv.setItem(s, item); return; }
+        }
+        inv.setItem(8, item);
+    }
+
+    /** Equips a roaming or elytra-mace bot with an elytra and a stack of wind charges for launching. */
+    public static void giveElytraGear(Player p, boolean enabled) {
+        if (!enabled) return;
+        PlayerInventory inv = p.getInventory();
+        ItemStack elytra = new ItemStack(Material.ELYTRA);
+        elytra.addUnsafeEnchantment(Enchantment.UNBREAKING, 3);
+        inv.setChestplate(elytra);
+        int charges = 0;
+        for (ItemStack s : inv.getContents()) if (s != null && s.getType() == Material.WIND_CHARGE) charges += s.getAmount();
+        if (charges < 8) putFirstFree(inv, new ItemStack(Material.WIND_CHARGE, 16 - charges));
     }
 
     static ItemStack pot(PotionType t) {

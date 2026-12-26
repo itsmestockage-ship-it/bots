@@ -54,7 +54,10 @@ public final class Bots extends JavaPlugin implements Listener {
     /** What to spawn. A null field means "pick randomly for each bot". */
     public static final class SpawnReq {
         public Skill skill; public Gear gear; public Kind kind; public Disposition disp;
+        public CombatStyle style;
         public String skin, botName, cloneFrom, kitName; public int count = 1;
+        public boolean bandit, natural;
+        public Bandits.Camp camp;
     }
 
     @Override public void onEnable() {
@@ -70,8 +73,18 @@ public final class Bots extends JavaPlugin implements Listener {
         getCommand("bot").setExecutor(cmd); getCommand("bot").setTabCompleter(cmd);
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getPluginManager().registerEvents(new Menus(), this);
+        getServer().getScheduler().runTaskTimer(this, () -> {
+            if (Settings.on("paused")) return;
+            Traps.tick();
+            Bandits.tick();
+            Roamers.tick();
+        }, 40L, 10L);
     }
-    @Override public void onDisable() { SkinPool.shutdown(); for (BotPlayer b : new ArrayList<>(BOTS.values())) if (b != null) remove(b); }
+    @Override public void onDisable() {
+        Traps.clear(); Bandits.clear(); Roamers.clear();
+        SkinPool.shutdown();
+        for (BotPlayer b : new ArrayList<>(BOTS.values())) if (b != null) remove(b);
+    }
 
     public static boolean isBot(Player p) { return ((CraftPlayer) p).getHandle() instanceof BotPlayer; }
     public static BotPlayer bot(Player p) { return isBot(p) ? (BotPlayer) ((CraftPlayer) p).getHandle() : null; }
@@ -87,6 +100,7 @@ public final class Bots extends JavaPlugin implements Listener {
             Gear g = r.gear != null ? r.gear : Gear.randomFor(s, rnd);
             Kind k = r.kind != null ? r.kind : Kind.random(rnd);
             Disposition d = r.disp != null ? r.disp : Disposition.random(rnd);
+            CombatStyle st = r.style != null ? r.style : pickStyle(rnd, r);
             Player src = r.cloneFrom != null ? Bukkit.getPlayerExact(r.cloneFrom) : null;
             if (src != null && r.kind == null) k = Kits.inferKind(src);
             Location loc = base.clone().add((rnd.nextDouble() - 0.5) * 3, 0, (rnd.nextDouble() - 0.5) * 3);
@@ -94,32 +108,54 @@ public final class Bots extends JavaPlugin implements Listener {
             String name = r.botName != null ? r.botName : d == Disposition.DUMMY ? "Dummy" + (10 + rnd.nextInt(90)) : uniqueName(rnd);
             if (BOTS.containsKey(name.toLowerCase()) || Bukkit.getPlayerExact(name) != null) name = uniqueName(rnd);
             final String skin = r.skin;
-            final Location fl = loc; final String fn = name; final Skill fs = s; final Gear fg = g; final Kind fk = k; final Disposition fd = d;
+            final Location fl = loc; final String fn = name; final Skill fs = s; final Gear fg = g; final Kind fk = k;
+            final Disposition fd = d; final CombatStyle fst = st; final boolean fbandit = r.bandit, fnat = r.natural;
+            final Bandits.Camp fcamp = r.camp;
             final String cloneName = src != null ? src.getName() : null; final String kit = r.kitName;
             BOTS.put(name.toLowerCase(), null);   // reserve the name while the skin loads
-            if (skin != null) SkinPool.get(skin, props -> create(fn, fl, props, fs, fg, fk, fd, cloneName, kit));
-            else SkinPool.random(props -> create(fn, fl, props, fs, fg, fk, fd, cloneName, kit));
+            if (skin != null) SkinPool.get(skin, props -> create(fn, fl, props, fs, fg, fk, fd, fst, cloneName, kit, fbandit, fnat, fcamp));
+            else SkinPool.random(props -> create(fn, fl, props, fs, fg, fk, fd, fst, cloneName, kit, fbandit, fnat, fcamp));
         }
     }
+    private static CombatStyle pickStyle(Random rnd, SpawnReq r) {
+        if (!Settings.on("combat-styles") || r.disp == Disposition.DUMMY) return CombatStyle.CLASSIC;
+        if (r.bandit || r.natural || r.camp != null) return CombatStyle.randomModern(rnd);
+        return rnd.nextDouble() < 0.4 ? CombatStyle.randomModern(rnd) : CombatStyle.CLASSIC;
+    }
     private static void create(String name, Location loc, List<com.destroystokyo.paper.profile.ProfileProperty> skin,
-                               Skill s, Gear g, Kind k, Disposition d, String cloneName, String kitName) {
+                               Skill s, Gear g, Kind k, Disposition d, CombatStyle st,
+                               String cloneName, String kitName, boolean bandit, boolean natural, Bandits.Camp camp) {
+        if (!BOTS.containsKey(name.toLowerCase())) return;   // cleared while the skin was loading
         BotPlayer b = BotPlayer.create(name, loc, skin);
         Player p = b.getBukkitEntity();
         p.setGameMode(GameMode.SURVIVAL); p.teleport(loc);
         b.botName = name; b.home = loc; b.skin = skin; b.kitName = kitName;
         BotBrain br = new BotBrain(b, s, g, k, d, Personality.random(new Random(), s));
+        br.combatStyle = st == null ? CombatStyle.CLASSIC : st;
+        br.bandit = bandit; br.camp = camp; br.roaming = natural;
         b.brain = br;
         Player src = cloneName != null ? Bukkit.getPlayerExact(cloneName) : null;
         Map<Integer, org.bukkit.inventory.ItemStack> kit = kitName != null ? KitStore.get(kitName) : null;
         if (src != null) Kits.cloneFrom(src, p);
         else if (kit != null) { KitStore.apply(p, kit); br.kind = Kits.inferKindFromHotbar(p); }
-        else Kits.give(p, k, g, s);
+        else Kits.give(p, k, g, s, br.combatStyle);
+        if (br.combatStyle.usesElytra()) Kits.giveElytraGear(p, Settings.on("elytras"));
+        else if (natural && Settings.on("elytras") && (s.ordinal() >= 2 || g.ordinal() >= 3) && new Random().nextDouble() < 0.35)
+            Kits.giveElytraGear(p, true);
         if (d == Disposition.DUMMY) p.getInventory().setItemInOffHand(new ItemStack(Material.SHIELD));
         if (Settings.on("spawn-protection")) {
             p.setInvulnerable(true);
             I.getServer().getScheduler().runTaskLater(I, () -> p.setInvulnerable(false), 60L);
         }
         BOTS.put(name.toLowerCase(), b);
+        if (camp != null) {
+            camp.members.add(name.toLowerCase());
+            bandit = true; br.bandit = true;
+        }
+        if (natural) Roamers.NATURAL.add(name.toLowerCase());
+        if (br.combatStyle.isTrapper() && d != Disposition.DUMMY) {
+            I.getServer().getScheduler().runTaskLater(I, () -> { if (b.isAlive() && b.brain == br) Traps.plantInitial(b); }, 10L);
+        }
         I.getServer().getScheduler().runTaskLater(I, () -> audit(b), 40L);
     }
     /** Checks that the bot's weapon actually counts toward its damage. If not, nudges the game to re-read its equipment. */
@@ -139,10 +175,10 @@ public final class Bots extends JavaPlugin implements Listener {
     /** One-line report used by /bot inspect. */
     public static String inspect(BotPlayer b) {
         Player p = b.getBukkitEntity();
-        return String.format("%s: hp=%.0f armor=%d held=%s attackDamage=%.2f attackSpeed=%.2f knockbackResist=%.2f sprint=%b fall=%.1f skill=%s role=%s behaviour=%s",
+        return String.format("%s: hp=%.0f armor=%d held=%s attackDamage=%.2f attackSpeed=%.2f knockbackResist=%.2f sprint=%b fall=%.1f skill=%s role=%s behaviour=%s style=%s",
                 b.botName, p.getHealth(), b.getArmorValue(), p.getInventory().getItemInMainHand().getType(),
                 b.getAttributeValue(Attributes.ATTACK_DAMAGE), b.getAttributeValue(Attributes.ATTACK_SPEED), b.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE),
-                b.isSprinting(), (double) b.fallDistance, b.brain.skill, b.brain.kind, b.brain.disp);
+                b.isSprinting(), (double) b.fallDistance, b.brain.skill, b.brain.kind, b.brain.disp, b.brain.combatStyle);
     }
     public static void equip(BotPlayer b, String kitName) {
         Map<Integer, org.bukkit.inventory.ItemStack> kit = KitStore.get(kitName);
@@ -153,6 +189,9 @@ public final class Bots extends JavaPlugin implements Listener {
     }
     public static void remove(BotPlayer b) {
         BOTS.remove(b.botName.toLowerCase());
+        Roamers.NATURAL.remove(b.botName.toLowerCase());
+        Traps.remove(b.botName);
+        for (Bandits.Camp c : Bandits.ALL) c.members.remove(b.botName.toLowerCase());
         MinecraftServer.getServer().getPlayerList().remove(b);
     }
     private static String uniqueName(Random r) {
@@ -243,9 +282,10 @@ public final class Bots extends JavaPlugin implements Listener {
         if (!Settings.on("death-messages")) e.deathMessage(null);
         if (!Settings.on("drop-on-death")) { e.setKeepInventory(true); e.setKeepLevel(true); e.getDrops().clear(); e.setDroppedExp(0); }
         BotBrain br = b.brain; String name = b.botName; Location home = b.home; var skin = b.skin; String kit = b.kitName;
+        CombatStyle st = br.combatStyle; boolean nat = Roamers.isNatural(b); Bandits.Camp camp = br.camp;
         getServer().getScheduler().runTaskLater(this, () -> {
             if (Settings.on("death-ban")) {                       // death ban: kicked with the normal leave message, a wither sound for everyone nearby, no respawn
-                SHOW_QUIT.add(b.getUniqueId());
+                SHOW_QUIT.add(b.getUUID());
                 double radius = getConfig().getDouble("death-ban-radius", 64);
                 Location dl = b.getBukkitEntity().getLocation();
                 remove(b);
@@ -255,7 +295,7 @@ public final class Bots extends JavaPlugin implements Listener {
             }
             remove(b);
             BOTS.put(name.toLowerCase(), null);
-            create(name, home, skin, br.skill, br.gear, br.kind, br.disp, null, kit);
+            create(name, home, skin, br.skill, br.gear, br.kind, br.disp, st, null, kit, false, nat, camp);
         }, 25L);
     }
     /** Typing a kit name in chat after clicking "save my inventory as a kit" in the menu. */
