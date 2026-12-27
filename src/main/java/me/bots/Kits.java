@@ -1,4 +1,4 @@
-package me.bots;
+﻿package me.bots;
 
 import org.bukkit.Color;
 import org.bukkit.Material;
@@ -69,12 +69,12 @@ public final class Kits {
             case SWORD -> {
                 inv.setItem(0, weapon(tier + "_SWORD", sk, r));
                 if (r.nextDouble() < 0.30 + sk * 0.18) inv.setItem(1, weapon(tier + "_AXE", sk, r));
-                if (good && r.nextDouble() < 0.30) { inv.setItem(8, new ItemStack(Material.MACE)); wind = true; }
+                if (sk >= 3 && r.nextDouble() < 0.10) { inv.setItem(8, new ItemStack(Material.MACE)); wind = true; }
             }
             case AXE -> {
                 inv.setItem(0, weapon(tier + "_AXE", sk, r));
                 if (r.nextDouble() < 0.85) inv.setItem(1, weapon(tier + "_SWORD", sk, r));
-                if (good && r.nextDouble() < 0.20) { inv.setItem(8, new ItemStack(Material.MACE)); wind = true; }
+                if (sk >= 3 && r.nextDouble() < 0.06) { inv.setItem(8, new ItemStack(Material.MACE)); wind = true; }
             }
             case ARCHER -> {
                 ItemStack bow = new ItemStack(Material.BOW);
@@ -92,13 +92,13 @@ public final class Kits {
         // ---- offhand ----
         if (k != Kind.ARCHER && g != Gear.NONE) {
             double x = r.nextDouble();
-            if (x < 0.85) inv.setItemInOffHand(new ItemStack(Material.SHIELD));
-            else if (x < 0.85 + (sk >= 2 ? 0.10 : 0.02)) inv.setItemInOffHand(new ItemStack(Material.TOTEM_OF_UNDYING));
+            if (x < 0.92) inv.setItemInOffHand(new ItemStack(Material.SHIELD));
+            else if (sk >= 3 && g.ordinal() >= 4 && x < 0.96) inv.setItemInOffHand(new ItemStack(Material.TOTEM_OF_UNDYING)); // rare
         }
 
         // ---- supplies: noobs are often under-supplied, pros are stocked ----
-        if (s != Skill.NOOB || r.nextBoolean()) inv.setItem(2, new ItemStack(Material.GOLDEN_APPLE, sk == 0 ? 1 + r.nextInt(2) : sk == 1 ? 2 + r.nextInt(3) : 4 + r.nextInt(8)));
-        if (s.pearls || r.nextDouble() < 0.15) inv.setItem(3, new ItemStack(Material.ENDER_PEARL, 3 + r.nextInt(10)));
+        if (s != Skill.NOOB || r.nextBoolean()) inv.setItem(2, new ItemStack(Material.GOLDEN_APPLE, sk == 0 ? 1 + r.nextInt(2) : sk == 1 ? 1 + r.nextInt(3) : 2 + r.nextInt(4)));
+        if (sk >= 2 && (s.pearls || r.nextDouble() < 0.08)) inv.setItem(3, new ItemStack(Material.ENDER_PEARL, 1 + r.nextInt(4)));
         String[] picks = {"WOODEN", "STONE", "IRON", "DIAMOND"};
         inv.setItem(4, new ItemStack(Material.valueOf(picks[Math.min(3, Math.max(0, wt - 1 + r.nextInt(2)))] + "_PICKAXE")));
         Material[] blocks = {Material.COBBLESTONE, Material.DIRT, Material.OAK_PLANKS, Material.STONE, Material.NETHERRACK};
@@ -136,8 +136,10 @@ public final class Kits {
                 putFirstFree(inv, new ItemStack(Material.ARROW, 32 + r.nextInt(24)));
             }
             if (style.isCart()) {
-                putFirstFree(inv, new ItemStack(Material.MINECART, style == CombatStyle.INSTA_CART ? 3 : 1));
-                putFirstFree(inv, new ItemStack(Material.RAIL, style == CombatStyle.INSTA_CART ? 24 : 12));
+                // Cart PvP in this plugin means TNT minecart PvP. Keep normal minecarts too for xbow/insta mobility.
+                putFirstFree(inv, new ItemStack(Material.RAIL, style == CombatStyle.INSTA_CART ? 32 : 16));
+                putFirstFree(inv, new ItemStack(Material.MINECART, style == CombatStyle.XBOW_CART ? 2 : 1));
+                putFirstFree(inv, new ItemStack(Material.TNT_MINECART, style == CombatStyle.CART_PVP ? 3 : (style == CombatStyle.INSTA_CART ? 2 : 1)));
                 if (style == CombatStyle.INSTA_CART) putFirstFree(inv, new ItemStack(Material.WIND_CHARGE, 4 + r.nextInt(6)));
             }
             if (style.isTrapper()) {
@@ -234,3 +236,5 @@ public final class Kits {
         return Kind.SWORD;
     }
 }
+
+

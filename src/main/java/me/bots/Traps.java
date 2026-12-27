@@ -1,4 +1,4 @@
-package me.bots;
+﻿package me.bots;
 
 import net.minecraft.core.BlockPos;
 import org.bukkit.Bukkit;
@@ -65,32 +65,36 @@ public final class Traps {
         Location base = bot.getBukkitEntity().getLocation();
         World w = base.getWorld();
         int bx = base.getBlockX(), by = base.getBlockY(), bz = base.getBlockZ();
-        for (int tries = 0; tries < 90; tries++) {
+        for (int tries = 0; tries < 140; tries++) {
             double ang = RND.nextDouble() * Math.PI * 2;
             int r = minR + RND.nextInt(Math.max(1, maxR - minR));
             int cx = bx + (int) Math.round(Math.cos(ang) * r);
             int cz = bz + (int) Math.round(Math.sin(ang) * r);
-            int cy = by + RND.nextInt(5) - 2;
+            int cy = by + RND.nextInt(9) - 4;
             if (!w.isChunkLoaded(cx >> 4, cz >> 4)) continue;
+            // snap to nearby ground level
+            cy = w.getHighestBlockYAt(cx, cz);
             boolean flat = true;
             for (int x = cx - RADIUS; x <= cx + RADIUS && flat; x++)
                 for (int z = cz - RADIUS; z <= cz + RADIUS; z++) {
                     Block floor = w.getBlockAt(x, cy, z);
-                    if (!floor.getType().isSolid() || !floor.getType().isBlock() || floor.isLiquid()) { flat = false; break; }
+                    if (!floor.getType().isSolid() || floor.isLiquid()) { flat = false; break; }
                     if (isPadBlock(floor.getType())) { flat = false; break; }
-                    for (int y = 1; y <= 3; y++)
-                        if (w.getBlockAt(x, cy + y, z).getType().isSolid()) { flat = false; break; }
-                    if (!flat) break;
+                    for (int y = 1; y <= 3; y++) {
+                        Material m = w.getBlockAt(x, cy + y, z).getType();
+                        if (m.isSolid() || m == Material.WATER || m == Material.LAVA) { flat = false; break; }
+                    }
                 }
             if (!flat) continue;
             boolean tooClose = false;
             for (Trap t : ALL) {
                 if (!t.world.equals(w)) continue;
-                if (Math.hypot(t.center.getX() - cx, t.center.getZ() - cz) < 11) { tooClose = true; break; }
+                if (Math.hypot(t.center.getX() - cx, t.center.getZ() - cz) < 10) { tooClose = true; break; }
             }
             if (tooClose) continue;
             for (Player p : w.getPlayers()) {
-                if (Math.hypot(p.getLocation().getX() - (cx + 0.5), p.getLocation().getZ() - (cz + 0.5)) < 6) { tooClose = true; break; }
+                if (Bots.isBot(p)) continue;
+                if (Math.hypot(p.getLocation().getX() - (cx + 0.5), p.getLocation().getZ() - (cz + 0.5)) < 5) { tooClose = true; break; }
             }
             if (!tooClose) return new BlockPos(cx, cy, cz);
         }
@@ -281,3 +285,4 @@ public final class Traps {
 
     public static void clear() { remove(null); }
 }
+

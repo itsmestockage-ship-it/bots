@@ -1,4 +1,4 @@
-package me.bots;
+﻿package me.bots;
 
 import io.papermc.paper.event.player.AsyncChatEvent;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
@@ -119,8 +119,9 @@ public final class Bots extends JavaPlugin implements Listener {
     }
     private static CombatStyle pickStyle(Random rnd, SpawnReq r) {
         if (!Settings.on("combat-styles") || r.disp == Disposition.DUMMY) return CombatStyle.CLASSIC;
-        if (r.bandit || r.natural || r.camp != null) return CombatStyle.randomModern(rnd);
-        return rnd.nextDouble() < 0.4 ? CombatStyle.randomModern(rnd) : CombatStyle.CLASSIC;
+        if (r.bandit) return rnd.nextDouble() < 0.75 ? CombatStyle.randomModern(rnd) : CombatStyle.CLASSIC;
+        if (r.natural || r.camp != null) return rnd.nextDouble() < 0.35 ? CombatStyle.randomModern(rnd) : CombatStyle.CLASSIC;
+        return rnd.nextDouble() < 0.25 ? CombatStyle.randomModern(rnd) : CombatStyle.CLASSIC;
     }
     private static void create(String name, Location loc, List<com.destroystokyo.paper.profile.ProfileProperty> skin,
                                Skill s, Gear g, Kind k, Disposition d, CombatStyle st,
@@ -140,8 +141,8 @@ public final class Bots extends JavaPlugin implements Listener {
         else if (kit != null) { KitStore.apply(p, kit); br.kind = Kits.inferKindFromHotbar(p); }
         else Kits.give(p, k, g, s, br.combatStyle);
         if (br.combatStyle.usesElytra()) Kits.giveElytraGear(p, Settings.on("elytras"));
-        else if (natural && Settings.on("elytras") && (s.ordinal() >= 2 || g.ordinal() >= 3) && new Random().nextDouble() < 0.35)
-            Kits.giveElytraGear(p, true);
+        else if (natural && Settings.on("elytras") && s.ordinal() >= 3 && g.ordinal() >= 4 && new Random().nextDouble() < 0.08)
+            Kits.giveElytraGear(p, true); // very rare
         if (d == Disposition.DUMMY) p.getInventory().setItemInOffHand(new ItemStack(Material.SHIELD));
         if (Settings.on("spawn-protection")) {
             p.setInvulnerable(true);
@@ -313,3 +314,5 @@ public final class Bots extends JavaPlugin implements Listener {
         });
     }
 }
+
+

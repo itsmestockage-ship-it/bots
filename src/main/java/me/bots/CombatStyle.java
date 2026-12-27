@@ -1,11 +1,11 @@
-package me.bots;
+﻿package me.bots;
 
 import org.bukkit.Material;
 
 /** Modern PvP styles a bot can specialise in. CLASSIC is the original all-rounder behaviour. */
 public enum CombatStyle {
     CLASSIC("Classic", "Sword/axe/mace/bow PvP with the usual movement", Material.IRON_SWORD),
-    CART_PVP("Cart PvP", "Fights from a minecart, ramming and swinging as it rolls past", Material.MINECART),
+    CART_PVP("Cart PvP", "TNT minecart PvP - rams and fights around TNT minecarts", Material.TNT_MINECART),
     XBOW_CART("X-bow cart", "Rides a minecart and fires a charged crossbow at you", Material.CROSSBOW),
     INSTA_CART("Insta carts", "Carries rails and minecarts, drops an instant cart when a chance appears", Material.RAIL),
     MACE_PVP("Mace PvP", "Wind-charge launches into falling mace smashes", Material.MACE),
@@ -42,3 +42,4 @@ public enum CombatStyle {
     public boolean isTrapper() { return this == TRAPPER; }
     public boolean usesElytra() { return this == ELYTRA_MACE; }
 }
+

@@ -1,4 +1,4 @@
-package me.bots;
+﻿package me.bots;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -7,6 +7,7 @@ import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
+import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -126,7 +127,21 @@ final class Builder {
             if (b.getRelative(f).getType().isSolid()) return true;
         return false;
     }
-    /** Places a block like a player: within reach, against an existing solid block (never on thin air), item in hand, swing, real sound. */
+    private boolean canSeeBlock(BlockPos pos) {
+        // Simple human-like check: bot must be looking roughly at the block and have line of sight to it.
+        Vec3 eye = bot.getEyePosition();
+        Vec3 target = Vec3.atCenterOf(pos);
+        org.bukkit.util.Vector dir = new org.bukkit.util.Vector(target.x - eye.x, target.y - eye.y, target.z - eye.z);
+        double len = dir.length();
+        if (len < 0.001) return true;
+        org.bukkit.util.RayTraceResult hit = bot.getBukkitEntity().getWorld().rayTraceBlocks(
+                new org.bukkit.Location(bot.getBukkitEntity().getWorld(), eye.x, eye.y, eye.z),
+                dir.clone().normalize(), len, org.bukkit.FluidCollisionMode.NEVER, true);
+        if (hit == null || hit.getHitBlock() == null) return true;
+        org.bukkit.block.Block hb = hit.getHitBlock();
+        return hb.getX() == pos.getX() && hb.getY() == pos.getY() && hb.getZ() == pos.getZ();
+    }
+    /** Places a block like a player: within reach, line of sight, looking at it, against an existing solid block, item in hand, swing, real sound. */
     private boolean placeBlock(BlockPos pos, Material m) {
         if (m == null) return false;
         Player me = bot.getBukkitEntity();
@@ -134,10 +149,13 @@ final class Builder {
         org.bukkit.block.Block b = me.getWorld().getBlockAt(pos.getX(), pos.getY(), pos.getZ());
         if (!(b.isEmpty() || b.isLiquid() || b.isReplaceable())) return false;
         if (!supported(b)) return false;
+        brain.lookAt(Vec3.atCenterOf(pos), 0.7f);      // face the spot before placing
+        if (!canSeeBlock(pos)) return false;
         for (int i = 0; i < 9; i++) {          // take the block into the hand first
             ItemStack it = me.getInventory().getItem(i);
             if (it != null && it.getType() == m) { me.getInventory().setHeldItemSlot(i); brain.restoreHeldLater(6); break; }
         }
+        if (!me.getInventory().contains(m)) return false;
         me.getInventory().removeItem(new ItemStack(m, 1));
         b.setType(m);
         bot.swing(InteractionHand.MAIN_HAND);
@@ -147,3 +165,4 @@ final class Builder {
         return true;
     }
 }
+
