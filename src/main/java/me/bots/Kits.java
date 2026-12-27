@@ -1,4 +1,4 @@
-﻿package me.bots;
+package me.bots;
 
 import org.bukkit.Color;
 import org.bukkit.Material;

@@ -370,7 +370,7 @@ public final class Bandits {
 
     private static List<Pattern> randomPatterns() {
         List<Pattern> out = new ArrayList<>();
-        PatternType[] types = {PatternType.STRIPE_CROSS, PatternType.SKULL, PatternType.BORDER, PatternType.TRIANGLES_TOP, PatternType.TRIANGLES_BOTTOM, PatternType.RHOMBUS, PatternType.CROSS};
+        PatternType[] types = {PatternType.STRAIGHT_CROSS, PatternType.SKULL, PatternType.BORDER, PatternType.TRIANGLES_TOP, PatternType.TRIANGLES_BOTTOM, PatternType.RHOMBUS, PatternType.CROSS};
         out.add(new Pattern(DyeColor.BLACK, types[RND.nextInt(types.length)]));
         if (RND.nextBoolean()) out.add(new Pattern(DyeColor.WHITE, types[RND.nextInt(types.length)]));
         return out;

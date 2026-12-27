@@ -1,4 +1,4 @@
-﻿package me.bots;
+package me.bots;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;

@@ -1,4 +1,4 @@
-﻿package me.bots;
+package me.bots;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -653,7 +653,7 @@ public final class BotBrain {
             Bots.debug(String.format("%s swings (%s): strong=%b cooldown=%.2f delay=%.1ft dmgAttr=%.1f sprint=%b fall=%.2f ground=%b held=%s", bot.botName, hit,
                     bot.getAttackStrengthScale(0.5f) > 0.9f, bot.getAttackStrengthScale(0.5f), 20.0 / Math.max(0.1, bot.getAttributeValue(Attributes.ATTACK_SPEED)),
                     bot.getAttributeValue(Attributes.ATTACK_DAMAGE), bot.isSprinting(), (double) bot.fallDistance, bot.onGround(), me.getInventory().getItemInMainHand().getType()));
-        // Vanilla's handleInteract calls player.swing(hand, true) â€” the 2-arg LivingEntity method â€” which only
+        // Vanilla's handleInteract calls player.swing(hand, true) - the 2-arg LivingEntity method - which only
         // broadcasts the arm animation. ServerPlayer.swing(hand) also resets attackStrengthTicker to 0, so using
         // it here would make every attack a ~20% weak hit with no crits and no sprint-hit knockback.
         bot.swing(InteractionHand.MAIN_HAND, true);
