@@ -254,6 +254,7 @@ public final class BotBrain {
         for (int i = 0; i < 9; i++) { ItemStack s = me.getInventory().getItem(i); if (s != null && s.getType() == m) return i; }
         return -1;
     }
+    private void consume(Player me, Material m) { me.getInventory().removeItem(new ItemStack(m, 1)); }
     private int slotFor(Player me, W w) {
         for (int i = 0; i < 9; i++) {
             ItemStack s = me.getInventory().getItem(i); if (s == null) continue;
@@ -633,7 +634,8 @@ public final class BotBrain {
 
     private boolean meleeBlocked(Entity te) {
         Location from = me().getEyeLocation();
-        org.bukkit.util.Vector to = te.getLocation().add(0, te.getHeight() * 0.5, 0).toVector().subtract(from.toVector());
+        org.bukkit.entity.Entity be = te.getBukkitEntity();
+        org.bukkit.util.Vector to = be.getLocation().add(0, be.getHeight() * 0.5, 0).toVector().subtract(from.toVector());
         double len = to.length();
         if (len < 1e-4) return false;
         org.bukkit.util.RayTraceResult hit = me().getWorld().rayTraceBlocks(from, to.normalize(), len, org.bukkit.FluidCollisionMode.NEVER, true);
@@ -917,7 +919,7 @@ public final class BotBrain {
         int railSlot = hotbarSlot(me, Material.RAIL);
         int tntCartSlot = hotbarSlot(me, Material.TNT_MINECART);
         if (railSlot < 0 || tntCartSlot < 0) return;
-        Location tl = te.getLocation();
+        Location tl = te.getBukkitEntity().getLocation();
         Block base = tl.getBlock().getRelative(0, -1, 0);
         if (!base.getType().isSolid() || base.isLiquid()) base = me.getLocation().getBlock().getRelative(0, -1, 0);
         Block rail = base.getRelative(0, 1, 0);
