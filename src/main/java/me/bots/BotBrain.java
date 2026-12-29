@@ -254,6 +254,10 @@ public final class BotBrain {
         for (int i = 0; i < 9; i++) { ItemStack s = me.getInventory().getItem(i); if (s != null && s.getType() == m) return i; }
         return -1;
     }
+    private int findInInventory(Player me, Material m) {
+        for (int i = 0; i < 36; i++) { ItemStack s = me.getInventory().getItem(i); if (s != null && s.getType() == m) return i; }
+        return -1;
+    }
     private void consume(Player me, Material m) { me.getInventory().removeItem(new ItemStack(m, 1)); }
     private int slotFor(Player me, W w) {
         for (int i = 0; i < 9; i++) {
@@ -1704,6 +1708,32 @@ public final class BotBrain {
         scoopPos = new BlockPos(target.getX(), target.getY(), target.getZ()); scoopAt = t + 25; scoopSlot = slot;
         webWaterCd = 60; restoreAt = t + 30;
         return true;
+    }
+
+    // ===================================================================== survival
+    /**
+     * In water: float by default, but dive when the target is below us (or when running away through water).
+     * The server has no "hold shift to sink" for a client-less player, so we push the bot down ourselves and
+     * sprint, because a sprinting swimmer follows the direction it is looking. Bots surface when they run low on air.
+     */
+    private void survival() {
+        if (bot.isInWater()) {
+            boolean surface = bot.getAirSupply() < 100;
+            if (diveWanted && !surface) {
+                bot.setJumping(false);
+                Vec3 v = bot.getDeltaMovement();
+                if (v.y > -0.3) bot.setDeltaMovement(v.x, v.y - 0.05, v.z);
+                bot.setSprinting(true);
+            } else bot.setJumping(true);
+            if (Math.abs(bot.zza) + Math.abs(bot.xxa) > 0.1f) bot.setSprinting(true);
+        }
+        if (bot.isInLava()) bot.setJumping(true);
+    }
+
+    // ===================================================================== aiming and steering helpers
+    private double reach(Entity te) {
+        Vec3 e = bot.getEyePosition(); AABB b = te.getBoundingBox();
+        return e.distanceTo(new Vec3(Mth.clamp(e.x, b.minX, b.maxX), Mth.clamp(e.y, b.minY, b.maxY), Mth.clamp(e.z, b.minZ, b.maxZ)));
     }
     private double angleTo(Entity te) {
         Vec3 look = bot.getLookAngle();
