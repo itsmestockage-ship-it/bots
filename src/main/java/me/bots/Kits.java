@@ -93,12 +93,12 @@ public final class Kits {
         if (k != Kind.ARCHER && g != Gear.NONE) {
             double x = r.nextDouble();
             if (x < 0.92) inv.setItemInOffHand(new ItemStack(Material.SHIELD));
-            else if (sk >= 3 && g.ordinal() >= 4 && x < 0.96) inv.setItemInOffHand(new ItemStack(Material.TOTEM_OF_UNDYING)); // rare
+            else if (sk >= 3 && g.ordinal() >= 4 && x < 0.94) inv.setItemInOffHand(new ItemStack(Material.TOTEM_OF_UNDYING)); // very rare
         }
 
         // ---- supplies: noobs are often under-supplied, pros are stocked ----
-        if (s != Skill.NOOB || r.nextBoolean()) inv.setItem(2, new ItemStack(Material.GOLDEN_APPLE, sk == 0 ? 1 + r.nextInt(2) : sk == 1 ? 1 + r.nextInt(3) : 2 + r.nextInt(4)));
-        if (sk >= 2 && (s.pearls || r.nextDouble() < 0.08)) inv.setItem(3, new ItemStack(Material.ENDER_PEARL, 1 + r.nextInt(4)));
+        if (s == Skill.NOOB) { if (r.nextDouble() < 0.45) inv.setItem(2, new ItemStack(Material.GOLDEN_APPLE, 1)); } else if (s == Skill.AVERAGE) { if (r.nextDouble() < 0.85) inv.setItem(2, new ItemStack(Material.GOLDEN_APPLE, 1 + r.nextInt(2))); } else inv.setItem(2, new ItemStack(Material.GOLDEN_APPLE, 2 + r.nextInt(sk == 3 ? 5 : 3)));
+        if (sk >= 2 && (s.pearls || r.nextDouble() < 0.06)) inv.setItem(3, new ItemStack(Material.ENDER_PEARL, 1 + r.nextInt(sk == 3 ? 4 : 2))); else if (sk == 1 && r.nextDouble() < 0.10) inv.setItem(3, new ItemStack(Material.ENDER_PEARL, 1));
         String[] picks = {"WOODEN", "STONE", "IRON", "DIAMOND"};
         inv.setItem(4, new ItemStack(Material.valueOf(picks[Math.min(3, Math.max(0, wt - 1 + r.nextInt(2)))] + "_PICKAXE")));
         Material[] blocks = {Material.COBBLESTONE, Material.DIRT, Material.OAK_PLANKS, Material.STONE, Material.NETHERRACK};
@@ -109,7 +109,7 @@ public final class Kits {
             int ws = inv.getItem(3) == null ? 3 : inv.getItem(6) == null ? 6 : inv.getItem(8) == null ? 8 : -1;
             if (ws >= 0) inv.setItem(ws, new ItemStack(Material.COBWEB, 6 + r.nextInt(11)));
         }
-        if (sk >= 2 && inv.getItem(8) == null) inv.setItem(8, new ItemStack(Material.WATER_BUCKET));
+        if (sk >= 1 && inv.getItem(8) == null && r.nextDouble() < (sk >= 2 ? 0.85 : 0.35)) inv.setItem(8, new ItemStack(Material.WATER_BUCKET));
 
         // ---- potions (kept in the inventory; bots pull them into the hotbar when they need them)
         int ps = 18;
@@ -117,36 +117,63 @@ public final class Kits {
             inv.setItem(ps++, pot(PotionType.FIRE_RESISTANCE));
             inv.setItem(ps++, pot(sk == 3 ? PotionType.STRONG_SWIFTNESS : PotionType.SWIFTNESS));
             inv.setItem(ps++, pot(sk == 3 ? PotionType.STRONG_STRENGTH : PotionType.STRENGTH));
-            int heals = sk == 3 ? 3 + r.nextInt(4) : 1 + r.nextInt(3);
+            int heals = sk == 3 ? 2 + r.nextInt(3) : 1 + r.nextInt(2);
             for (int i = 0; i < heals; i++) inv.setItem(ps++, pot(sk == 3 ? PotionType.STRONG_HEALING : PotionType.HEALING));
         }
         if (r.nextDouble() < 0.25 + sk * 0.10) inv.setItem(ps++, pot(PotionType.INVISIBILITY));
         if (sk <= 1 && r.nextDouble() < 0.25) inv.setItem(ps++, pot(PotionType.SWIFTNESS));
 
-        // ---- modern combat style loadouts: everything the style needs is in the inventory from spawn ----
+        // ---- modern combat style loadouts (based on real cart/elytra-mace/xbow kit patterns) ----
         if (style != null) {
             if (style.isMace()) {
                 inv.setItem(0, new ItemStack(Material.MACE));
-                inv.setItem(6, new ItemStack(Material.WIND_CHARGE, 14 + r.nextInt(14)));
+                putFirstFree(inv, new ItemStack(Material.WIND_CHARGE, 16 + r.nextInt(24)));
+                if (inv.getItemInOffHand() == null || inv.getItemInOffHand().getType().isAir()) inv.setItemInOffHand(new ItemStack(Material.TOTEM_OF_UNDYING));
+            }
+            if (style == CombatStyle.CART_PVP) {
+                ItemStack bow = new ItemStack(Material.BOW);
+                bow.addUnsafeEnchantment(Enchantment.FLAME, 1);
+                if (sk >= 2) bow.addUnsafeEnchantment(Enchantment.POWER, sk >= 3 ? 3 : 2);
+                bow.addUnsafeEnchantment(Enchantment.UNBREAKING, 3);
+                putFirstFree(inv, bow);
+                putFirstFree(inv, new ItemStack(Material.ARROW, 32));
+                putFirstFree(inv, new ItemStack(Material.RAIL, 24));
+                putFirstFree(inv, new ItemStack(Material.TNT_MINECART, 4 + r.nextInt(3)));
+                putFirstFree(inv, new ItemStack(Material.WATER_BUCKET));
+                putFirstFree(inv, new ItemStack(Material.COBWEB, 4 + r.nextInt(4)));
             }
             if (style == CombatStyle.XBOW_CART) {
                 ItemStack xbow = new ItemStack(Material.CROSSBOW);
                 if (sk >= 1) xbow.addUnsafeEnchantment(Enchantment.QUICK_CHARGE, 1 + Math.min(2, sk - 1));
+                xbow.addUnsafeEnchantment(Enchantment.UNBREAKING, 3);
                 putFirstFree(inv, xbow);
-                putFirstFree(inv, new ItemStack(Material.ARROW, 32 + r.nextInt(24)));
+                putFirstFree(inv, new ItemStack(Material.ARROW, 48));
+                putFirstFree(inv, new ItemStack(Material.RAIL, 24));
+                putFirstFree(inv, new ItemStack(Material.TNT_MINECART, 3 + r.nextInt(3)));
+                putFirstFree(inv, new ItemStack(Material.FLINT_AND_STEEL));
+                putFirstFree(inv, new ItemStack(Material.WATER_BUCKET));
             }
-            if (style.isCart()) {
-                // Cart PvP in this plugin means TNT minecart PvP. Keep normal minecarts too for xbow/insta mobility.
-                putFirstFree(inv, new ItemStack(Material.RAIL, style == CombatStyle.INSTA_CART ? 32 : 16));
-                putFirstFree(inv, new ItemStack(Material.MINECART, style == CombatStyle.XBOW_CART ? 2 : 1));
-                putFirstFree(inv, new ItemStack(Material.TNT_MINECART, style == CombatStyle.CART_PVP ? 3 : (style == CombatStyle.INSTA_CART ? 2 : 1)));
-                if (style == CombatStyle.INSTA_CART) putFirstFree(inv, new ItemStack(Material.WIND_CHARGE, 4 + r.nextInt(6)));
+            if (style == CombatStyle.INSTA_CART) {
+                ItemStack bow = new ItemStack(Material.BOW);
+                bow.addUnsafeEnchantment(Enchantment.FLAME, 1);
+                bow.addUnsafeEnchantment(Enchantment.UNBREAKING, 3);
+                putFirstFree(inv, bow);
+                putFirstFree(inv, new ItemStack(Material.ARROW, 32));
+                putFirstFree(inv, new ItemStack(Material.RAIL, 32));
+                putFirstFree(inv, new ItemStack(Material.TNT_MINECART, 3 + r.nextInt(2)));
+                putFirstFree(inv, new ItemStack(Material.WIND_CHARGE, 8 + r.nextInt(8)));
+                putFirstFree(inv, new ItemStack(Material.WATER_BUCKET));
             }
             if (style.isTrapper()) {
                 putFirstFree(inv, new ItemStack(Material.COBBLESTONE, 32 + r.nextInt(32)));
                 putFirstFree(inv, new ItemStack(Material.COBWEB, 8 + r.nextInt(8)));
                 putFirstFree(inv, new ItemStack(Material.STONE_PRESSURE_PLATE, 2));
                 putFirstFree(inv, new ItemStack(Material.LEVER, 2));
+                putFirstFree(inv, new ItemStack(Material.OAK_FENCE, 4));
+            }
+            if (style.usesElytra()) {
+                putFirstFree(inv, new ItemStack(Material.WIND_CHARGE, 24 + r.nextInt(24)));
+                putFirstFree(inv, new ItemStack(Material.FIREWORK_ROCKET, 16));
             }
         }
         inv.setHeldItemSlot(0);
@@ -162,16 +189,20 @@ public final class Kits {
         inv.setItem(8, item);
     }
 
-    /** Equips a roaming or elytra-mace bot with an elytra and a stack of wind charges for launching. */
+    /** Gives elytra gear for launch/glide styles. Elytra is kept in inventory (not worn all the time) so bots swap chestplate <-> elytra. */
     public static void giveElytraGear(Player p, boolean enabled) {
         if (!enabled) return;
         PlayerInventory inv = p.getInventory();
-        ItemStack elytra = new ItemStack(Material.ELYTRA);
-        elytra.addUnsafeEnchantment(Enchantment.UNBREAKING, 3);
-        inv.setChestplate(elytra);
+        boolean hasElytra = false;
+        for (ItemStack s : inv.getContents()) if (s != null && s.getType() == Material.ELYTRA) { hasElytra = true; break; }
+        if (!hasElytra) {
+            ItemStack elytra = new ItemStack(Material.ELYTRA);
+            elytra.addUnsafeEnchantment(Enchantment.UNBREAKING, 3);
+            putFirstFree(inv, elytra);
+        }
         int charges = 0;
         for (ItemStack s : inv.getContents()) if (s != null && s.getType() == Material.WIND_CHARGE) charges += s.getAmount();
-        if (charges < 8) putFirstFree(inv, new ItemStack(Material.WIND_CHARGE, 16 - charges));
+        if (charges < 8) putFirstFree(inv, new ItemStack(Material.WIND_CHARGE, 16 - Math.min(8, charges)));
     }
 
     static ItemStack pot(PotionType t) {

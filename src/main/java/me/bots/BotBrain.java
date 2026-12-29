@@ -724,43 +724,55 @@ public final class BotBrain {
     }
 
     // ===================================================================== modern styles (traps, carts, x-bow, maces, elytras)
-    /** Trapper: herd a player onto a 5x5 pressure-plate pad and let Traps.tick decide when to spring it. */
+    /** Trapper: lure a player toward an armed pressure-plate pad and let Traps.tick decide when to spring it. */
     private boolean trapCombat(Player me, LivingEntity tgt, double d) {
         if (!Settings.on("traps") || !Settings.on("combat-styles") || !combatStyle.isTrapper()) {
             trapBaiting = false; trapChasing = false; return false;
         }
         if (trapGoal != null && trapGoal.state != Traps.State.ARMED && !trapChasing) trapDone();
-        // don't stare-get-killed: if hurt/provoked up close or low HP, fight normally
-        if (trapBaiting && (t - hurtAt < 20 || me.getHealth() < 8 || d < 3.2)) { trapBaiting = false; return false; }
+        // don't get killed baiting: if hurt up close, low HP, or already on the pad, fight normally.
+        if (trapBaiting && (t - hurtAt < 20 || me.getHealth() < 8 || d < 3.0)) { trapBaiting = false; return false; }
+        if (trapBaiting && trapGoal != null && Traps.onPadPublic(me, trapGoal)) { trapBaiting = false; return false; }
         if (!trapBaiting && !trapChasing && tgt instanceof Player p && !Bots.isBot(p)
                 && !p.hasPotionEffect(PotionEffectType.INVISIBILITY)) {
             Traps.Trap nearPlayer = Traps.nearPlayer(p, 18);
             Traps.Trap nearBot = Traps.nearest(bot, 44);
             if (nearPlayer != null && nearBot != null && nearPlayer.owner.equalsIgnoreCase(bot.botName)) {
                 trapGoal = nearPlayer; trapBaiting = true;
-                Bots.debug(bot.botName + " is baiting a player toward its 5x5 trap");
+                Bots.debug(bot.botName + " is baiting a player toward its trap");
             }
         }
         if (!trapBaiting || trapGoal == null) return false;
         Entity te = handle(tgt);
         Location pad = trapGoal.location();
         aim(te, false);
-        if (d > 18) { approach(me, te, d); return true; }
-        // stand on the far side of the pad so player crosses pressure plate to reach bot
-        Vec3 fromPad = new Vec3(te.getX() - pad.getX(), 0, te.getZ() - pad.getZ());
-        double len = fromPad.length();
-        fromPad = len < 0.1 ? new Vec3(1, 0, 0) : fromPad.scale(1 / len);
-        Vec3 stand = new Vec3(pad.getX() + fromPad.x * 5.2, bot.getY(), pad.getZ() + fromPad.z * 5.2);
+        if (d > 20) { approach(me, te, d); return true; }
+        // Never walk backward onto the pad. Stand beside/far side of the pad and make the player cross it.
+        Vec3 padC = new Vec3(pad.getX(), bot.getY(), pad.getZ());
+        Vec3 fromPadToMe = bot.position().subtract(padC); fromPadToMe = new Vec3(fromPadToMe.x, 0, fromPadToMe.z);
+        Vec3 fromPadToTgt = new Vec3(te.getX() - pad.getX(), 0, te.getZ() - pad.getZ());
+        if (fromPadToMe.lengthSqr() < 0.2) fromPadToMe = fromPadToTgt.lengthSqr() < 0.2 ? new Vec3(1, 0, 0) : fromPadToTgt.scale(-1);
+        fromPadToMe = fromPadToMe.normalize();
+        Vec3 stand = padC.add(fromPadToMe.scale(4.8));
+        // If player is already between bot and pad, sidestep away from pad center instead of retreating through it.
+        boolean playerBetween = d < 6.0 && fromPadToTgt.lengthSqr() > 0.2 && fromPadToMe.dot(fromPadToTgt.normalize()) < -0.2;
         nav.clear(); build.stop();
-        Vec3 toStand = stand.subtract(bot.position());
-        if (toStand.horizontalDistanceSqr() > 2.2) steer(toStand, 0.9f);
-        else {
-            // bait: backpedal slowly toward/behind pad and occasionally fake vulnerability
-            double back = (d < 5.5 ? -0.35 : -0.15);
-            steer(fromPad.scale(back).add(new Vec3(-fromPad.z, 0, fromPad.x).scale(Math.sin(t / 10.0) * 0.25)), 0.55f);
-            if (bot.onGround() && rnd.nextFloat() < 0.01f) bot.setJumping(true);
+        if (playerBetween) {
+            Vec3 side = new Vec3(-fromPadToMe.z, 0, fromPadToMe.x);
+            Vec3 escape = fromPadToMe.scale(0.5).add(side.scale((bot.getId() % 2 == 0 ? 1 : -1) * 0.8));
+            steer(escape, 0.8f);
+            bot.setSprinting(false);
+        } else {
+            Vec3 toStand = stand.subtract(bot.position());
+            if (toStand.horizontalDistanceSqr() > 2.5) { steer(toStand, 0.95f); bot.setSprinting(toStand.horizontalDistanceSqr() > 16); }
+            else {
+                // hold position and look vulnerable; do NOT backpedal into trap
+                if (d < 4.8) steer(fromPadToTgt.lengthSqr() < 1e-4 ? fromPadToMe : fromPadToTgt.normalize().scale(0.15), 0.25f);
+                else bot.zza = 0; bot.xxa = 0;
+                bot.setSprinting(false);
+            }
         }
-        bot.setSprinting(false);
+        bot.setJumping(false);
         engage = Math.max(engage, 6);
         return true;
     }
@@ -797,13 +809,11 @@ public final class BotBrain {
         Vector to = new Vector(te.getX() + targetVel.x * lead - eye.getX(),
                 te.getY() + te.getBbHeight() * 0.55 + targetVel.y * lead - eye.getY(),
                 te.getZ() + targetVel.z * lead - eye.getZ());
+        if (to.lengthSquared() < 1e-6) return;
         Vector dir = to.normalize();
-        // don't shoot through cobweb/solid block at close inspection point
-        org.bukkit.util.RayTraceResult blockHit = me.getWorld().rayTraceBlocks(eye, dir.clone(), Math.max(1.0, d), org.bukkit.FluidCollisionMode.NEVER, true);
-        if (blockHit != null && blockHit.getHitBlock() != null) {
-            Material bm = blockHit.getHitBlock().getType();
-            if (bm == Material.COBWEB) return;
-        }
+        // Don't shoot through walls/cobwebs and don't fire blind.
+        org.bukkit.util.RayTraceResult blockHit = me.getWorld().rayTraceBlocks(eye, dir.clone(), Math.max(1.0, d - 0.2), org.bukkit.FluidCollisionMode.NEVER, true);
+        if (blockHit != null && blockHit.getHitBlock() != null) return;
         Arrow a = me.getWorld().spawnArrow(eye.clone().add(dir.clone().multiply(0.6)), dir.multiply(3.0), 1.0f, 0.0f);
         a.setShooter(me);
         a.setPickupStatus(AbstractArrow.PickupStatus.DISALLOWED);
@@ -816,30 +826,34 @@ public final class BotBrain {
         if (!Settings.on("wind-charges") || !has(me, W.MACE)) return;
         if (elytraMaceCd > 0) elytraMaceCd--;
         float skillFactor = 0.6f + skill.ordinal() * 0.25f;
+        // Ground launch for mace engage (non-elytra or fallback).
         if (bot.onGround() && d > 3.0 && d < 14 && t - lastLaunch > (70 - skill.ordinal() * 8)
                 && rnd.nextFloat() < 0.03f * skillFactor) { windBoost(me); return; }
         if (!bot.onGround() && bot.getDeltaMovement().y < -0.05) {
             Vec3 to = te.position().subtract(bot.position());
-            if (to.horizontalDistanceSqr() > 0.35) steer(new Vec3(to.x, 0, to.z).normalize(), 0.8f + 0.15f * skill.ordinal());
-            lookAt(te.position().add(0, 0.8, 0), 0.55f);
+            if (to.horizontalDistanceSqr() > 0.25) steer(new Vec3(to.x, 0, to.z).normalize(), 0.85f + 0.15f * skill.ordinal());
+            lookAt(te.position().add(0, 0.9, 0), 0.65f);
             bot.fallDistance = (float) Math.max(bot.fallDistance, bot.myFall());
-            if (plan != W.MACE) { plan = W.MACE; planUntil = t + 20; }
-            // if we have elytra equipped mid-chain, stow it for the actual mace hit
+            if (plan != W.MACE) { plan = W.MACE; planUntil = t + 24; }
+            // Swap to chestplate before impact so the mace damage is not nerfed by elytra.
             ItemStack chest = me.getInventory().getChestplate();
-            if (chest != null && chest.getType() == Material.ELYTRA && bot.fallDistance > 1.6f) {
+            if (chest != null && chest.getType() == Material.ELYTRA && bot.fallDistance > 1.4f) {
                 savedChest = chest.clone();
-                me.getInventory().setChestplate(null);
+                ItemStack best = bestChestplate(me);
+                me.getInventory().setChestplate(best);
             }
+            // keep falling toward target; no early ground slap
+            if (d < 2.0 && bot.fallDistance < 1.5f) bot.setDeltaMovement(bot.getDeltaMovement().add(0, -0.08, 0));
         }
-        // after landing from a mace dive, re-equip elytra if this is an elytra-mace bot
+        // after landing, re-equip elytra for chain only when safe and this bot actually uses elytra-mace style
         if (bot.onGround() && combatStyle == CombatStyle.ELYTRA_MACE && savedChest != null && savedChest.getType() == Material.ELYTRA) {
             ItemStack chest = me.getInventory().getChestplate();
-            if (chest == null || chest.getType() != Material.ELYTRA) me.getInventory().setChestplate(savedChest);
-            savedChest = null;
-            elytraCd = Math.min(elytraCd, 20 - Math.min(10, skill.ordinal() * 3)); // faster chain for better bots
+            boolean safe = t - hurtAt > 25 && d > 6.5 && me.getHealth() > 8;
+            if (safe && (chest == null || chest.getType() != Material.ELYTRA)) me.getInventory().setChestplate(savedChest);
+            if (chest != null && chest.getType() == Material.ELYTRA) savedChest = null;
+            if (safe) elytraCd = Math.min(elytraCd, 20 - Math.min(10, skill.ordinal() * 3));
         }
     }
-
     /** Cart PvP means TNT minecart PvP. X-bow/insta carts use minecarts for mobility. */
     private void vehicleTick(Player me, boolean combat) {
         org.bukkit.entity.Entity veh = me.getVehicle();
@@ -938,22 +952,31 @@ public final class BotBrain {
     }
 
     /** Elytra mace: rocket up, glide above, unequip elytra, dive for mace hit, re-equip and chain. */
+    private int findElytraSlot(Player me) {
+        for (int i = 0; i < 36; i++) { ItemStack it = me.getInventory().getItem(i); if (it != null && it.getType() == Material.ELYTRA) return i; }
+        return -1;
+    }
+
+    /** Elytra+mace: keep chestplate on normally, equip elytra only to launch/glide, swap chestplate back before mace hit. */
     private void elytraTick(Player me, boolean combat) {
-        if (!Settings.on("elytras") || !Settings.on("combat-styles")) return;
+        if (!Settings.on("elytras") || !Settings.on("combat-styles") || combatStyle != CombatStyle.ELYTRA_MACE) return;
         ItemStack chest = me.getInventory().getChestplate();
-        boolean hasElytra = chest != null && chest.getType() == Material.ELYTRA;
-        boolean canRestore = savedChest != null && savedChest.getType() == Material.ELYTRA;
+        boolean wearingElytra = chest != null && chest.getType() == Material.ELYTRA;
+        boolean hasElytraItem = wearingElytra || findElytraSlot(me) >= 0 || (savedChest != null && savedChest.getType() == Material.ELYTRA);
+        if (!hasElytraItem) return;
 
-        // Restore elytra after a dive/landing so we can chain.
-        if (!hasElytra && canRestore && bot.onGround() && !bot.isFallFlying()) {
-            me.getInventory().setChestplate(savedChest);
-            savedChest = null;
-            hasElytra = true;
-            chest = me.getInventory().getChestplate();
-            if (elytraCd > 15) elytraCd = 10 + rnd.nextInt(10 - Math.min(8, skill.ordinal() * 2));
+        // If we landed after a dive, put chestplate back on.
+        if (wearingElytra && bot.onGround() && !bot.isFallFlying()) {
+            ItemStack old = chest.clone();
+            ItemStack best = bestChestplate(me);
+            me.getInventory().setChestplate(best);
+            if (best != null) me.getInventory().removeItem(best);
+            if (savedChest == null || savedChest.getType() != Material.ELYTRA) savedChest = old;
+            // store elytra back in inventory
+            if (findElytraSlot(me) < 0) putBack(me, old);
+            wearingElytra = false;
+            elytraCd = Math.max(elytraCd, 20 + rnd.nextInt(20) - skill.ordinal() * 3);
         }
-
-        if (!hasElytra && !canRestore) return;
 
         if (bot.isFallFlying()) {
             elytraTime++;
@@ -962,20 +985,21 @@ public final class BotBrain {
             Vec3 goal;
             if (combat && te != null) {
                 double hd = Math.hypot(te.getX() - bot.getX(), te.getZ() - bot.getZ());
-                // commit to a mace dive when above/near target (skill affects consistency)
-                double diveChance = 0.25 + skill.ordinal() * 0.18;
-                if (combatStyle == CombatStyle.ELYTRA_MACE && hd < (7 + skill.ordinal()) && bot.getY() - te.getY() > 4.5
-                        && rnd.nextDouble() < diveChance) {
-                    // unequip elytra, keep for later, then dive with mace
-                    savedChest = chest == null ? savedChest : chest.clone();
-                    me.getInventory().setChestplate(null);
+                double diveChance = 0.30 + skill.ordinal() * 0.18;
+                if (hd < (7 + skill.ordinal()) && bot.getY() - te.getY() > 4.5 && rnd.nextDouble() < diveChance) {
+                    // Commit to mace dive: swap to chestplate before impact, keep elytra.
+                    ItemStack ely = me.getInventory().getChestplate();
+                    if (ely != null && ely.getType() == Material.ELYTRA) savedChest = ely.clone();
+                    ItemStack best = bestChestplate(me);
+                    me.getInventory().setChestplate(best);
+                    if (best != null) me.getInventory().removeItem(best);
                     bot.stopFallFlying();
-                    elytraCd = 40 + rnd.nextInt(40) - skill.ordinal() * 5;
-                    lookAt(te.position().add(0, 0.8, 0), 0.9f);
+                    elytraCd = 45 + rnd.nextInt(35) - skill.ordinal() * 5;
+                    lookAt(te.position().add(0, 0.9, 0), 0.9f);
                     if (has(me, W.MACE)) { plan = W.MACE; planUntil = t + 30; }
                     return;
                 }
-                goal = te.position().add(0, combatStyle == CombatStyle.ELYTRA_MACE ? 12 : 5, 0);
+                goal = te.position().add(0, 12, 0);
             } else {
                 if (roamGoal == null || bot.position().distanceToSqr(roamGoal) < 100 || elytraTime > 500) {
                     double ang = rnd.nextDouble() * Math.PI * 2, r = 60 + rnd.nextDouble() * 80;
@@ -996,8 +1020,7 @@ public final class BotBrain {
                 Vec3 f = bot.getLookAngle();
                 bot.setDeltaMovement(v.x + f.x * 0.24, v.y, v.z + f.z * 0.24);
             }
-            // chain boosts while gliding if we have charges and are slowing down (skill-based)
-            if (combatStyle == CombatStyle.ELYTRA_MACE && Settings.on("wind-charges") && t - lastLaunch > (35 - skill.ordinal() * 4)
+            if (Settings.on("wind-charges") && t - lastLaunch > (35 - skill.ordinal() * 4)
                     && Math.hypot(v.x, v.z) < 1.1 && hotbarSlot(me, Material.WIND_CHARGE) >= 0 && rnd.nextFloat() < 0.08f * (0.7f + skill.ordinal() * 0.25f)) {
                 useHotbar(me, hotbarSlot(me, Material.WIND_CHARGE));
                 Vec3 look = bot.getLookAngle();
@@ -1007,20 +1030,50 @@ public final class BotBrain {
             return;
         }
 
-        if (!hasElytra) return;
+        // Not flying. Launch only when we want to start an elytra+mace chain.
         if (!bot.onGround() && elytraCd < 180) bot.tryToStartFallFlying();
         if (!bot.onGround() || elytraCd > 0) return;
-        boolean wantLaunch = combat && combatStyle == CombatStyle.ELYTRA_MACE && target != null && target.isValid()
-                && bot.distanceTo(handle(target)) > 7 && bot.distanceTo(handle(target)) < 46;
-        if (!combat && (roaming || combatStyle == CombatStyle.ELYTRA_MACE)) wantLaunch = rnd.nextInt(350) == 0;
-        if (wantLaunch && Settings.on("wind-charges") && hotbarSlot(me, Material.WIND_CHARGE) >= 0) {
+        boolean wantLaunch = combat && target != null && target.isValid()
+                && bot.distanceTo(handle(target)) > 8 && bot.distanceTo(handle(target)) < 46 && t - hurtAt > 15 && me.getHealth() > 8;
+        if (!wantLaunch) return;
+        int elySlot = findElytraSlot(me);
+        if (elySlot < 0 && !(savedChest != null && savedChest.getType() == Material.ELYTRA) && !wearingElytra) return;
+        if (!wearingElytra) {
+            ItemStack oldChest = me.getInventory().getChestplate();
+            ItemStack ely = (savedChest != null && savedChest.getType() == Material.ELYTRA) ? savedChest.clone() : me.getInventory().getItem(elySlot);
+            if (ely == null || ely.getType() != Material.ELYTRA) return;
+            me.getInventory().setChestplate(ely.clone());
+            if (elySlot >= 0) me.getInventory().setItem(elySlot, oldChest);
+            else putBack(me, oldChest);
+            savedChest = ely.clone();
+        }
+        if (Settings.on("wind-charges") && hotbarSlot(me, Material.WIND_CHARGE) >= 0) {
             windBoost(me);
-            elytraCd = 80 - Math.min(35, skill.ordinal() * 10);
+            elytraCd = 90 - Math.min(35, skill.ordinal() * 10);
             elytraTime = 0;
         }
     }
 
+    private void putBack(Player me, ItemStack it) {
+        if (it == null || it.getType().isAir()) return;
+        for (int i = 0; i < 36; i++) { ItemStack cur = me.getInventory().getItem(i); if (cur == null || cur.getType().isAir()) { me.getInventory().setItem(i, it); return; } }
+        me.getWorld().dropItemNaturally(me.getLocation(), it);
+    }
     // ===================================================================== item tricks (real item use = real animation)
+    private ItemStack bestChestplate(Player me) {
+        ItemStack best = null; int bestScore = -1;
+        ItemStack[] items = me.getInventory().getContents();
+        for (ItemStack it : items) {
+            if (it == null) continue;
+            Material m = it.getType();
+            String n = m.name();
+            if (!n.endsWith("_CHESTPLATE")) continue;
+            int score = n.contains("NETHERITE") ? 5 : n.contains("DIAMOND") ? 4 : n.contains("IRON") ? 3 : n.contains("CHAINMAIL") ? 2 : n.contains("GOLD") ? 1 : 0;
+            if (score > bestScore) { bestScore = score; best = it.clone(); }
+        }
+        return best;
+    }
+
     private void windBoost(Player me) {
         if (!Settings.on("wind-charges") || t - lastLaunch < 50) return;
         int s = hotbarSlot(me, Material.WIND_CHARGE);
@@ -1060,34 +1113,44 @@ public final class BotBrain {
 
     /** Good players heal early, especially against a mace, or when HP is dropping fast. */
     private double healAt(LivingEntity tgt) {
-        double base = switch (skill) { case NOOB -> 0; case AVERAGE -> 6; case GOOD -> 10; case PRO -> 12; };
+        double base = switch (skill) { case NOOB -> 0; case AVERAGE -> 6; case GOOD -> 11; case PRO -> 14; };
         if (skill.ordinal() >= 2) {
             if (tgt instanceof Player tp && tp.getInventory().getItemInMainHand().getType() == Material.MACE) base += 6;
             if (recentDamage > 6) base += 3;
         }
-        return Math.min(17, base);
+        return Math.min(18, base);
     }
     private boolean maybeHeal(Player me, LivingEntity tgt, Entity te, double d) {
         if (eating) {
             Vec3 away = bot.position().subtract(te.position());
-            if (d < 6) steer(new Vec3(away.x, 0, away.z), 0.8f);
+            // Keep creating space while eating; don't stand still and get comboed.
+            if (d < 8) steer(new Vec3(away.x, 0, away.z), 1f);
+            bot.setSprinting(d < 8);
+            if (d < 4 && t - lastHit > 14 && bot.hasLineOfSight(te) && bot.getAttackStrengthScale(0.5f) > 0.95f) strike(me, te);
+            // Good/pro bots eat to full when safe enough.
+            if (skill.ordinal() >= 2 && me.getHealth() >= me.getMaxHealth() - 0.5 && me.getFoodLevel() >= 20 && d > 7.5) {
+                bot.stopUsingItem(); eating = false;
+            }
             return true;
         }
         double hp = me.getHealth();
         double start = healAt(tgt), critical = Math.max(5.0, start * 0.5);
         boolean hasGap = hotbarSlot(me, Material.GOLDEN_APPLE) >= 0;
+        boolean overwhelmed = recentDamage > 8 || (me.getHealth() < 12 && d < 4.5 && t - hurtAt < 20);
         PotionType ht = null;
         if (skill.ordinal() >= 2 && Settings.on("potions"))
             ht = findPotion(me, PotionType.STRONG_HEALING) >= 0 ? PotionType.STRONG_HEALING : findPotion(me, PotionType.HEALING) >= 0 ? PotionType.HEALING : null;
-        // dangerously low: there is no time to chew a golden apple, so use a health potion (but not one after another: they are precious)
+        // dangerously low: no time to chew, splash health now (not repeatedly)
         if (ht != null && hp <= critical && potHealCd <= 0 && d > 1.2 && (d < 6 || !hasGap)) {
             if (throwPotion(me, ht, true)) { potHealCd = 45; return true; }
         }
-        // a bit hurt, or low but not critical: eat a golden apple, when the enemy is a little far away
-        if (hp <= start && eatCd <= 0 && hasGap && (d > 3.3 || (hp <= 5 && d > 2.0))) {
+        // hurt: eat a gap when there is enough distance, or when overwhelmed and we can disengage.
+        boolean canDisengage = d > 4.0 || !bot.hasLineOfSight(te) || overwhelmed;
+        boolean shouldEat = hp <= start || (skill.ordinal() >= 2 && hasGap && d > 8.5 && (hp < me.getMaxHealth() - 2 || me.getFoodLevel() < 18));
+        if (shouldEat && eatCd <= 0 && hasGap && canDisengage) {
             int s = hotbarSlot(me, Material.GOLDEN_APPLE);
             me.getInventory().setHeldItemSlot(s); bot.startUsingItem(InteractionHand.MAIN_HAND);
-            eating = true; eatCd = 120; return true;
+            eating = true; eatCd = (skill.ordinal() >= 2 && d > 8.5) ? 40 : 90; return true;
         }
         // no golden apples left: potions are the only option
         if (ht != null && !hasGap && hp <= start * 0.7 && potHealCd <= 0 && d > 1.2 && throwPotion(me, ht, true)) { potHealCd = 45; return true; }
@@ -1595,11 +1658,11 @@ public final class BotBrain {
             if (sb.getType() == Material.WATER && it != null && it.getType() == Material.BUCKET) {
                 lookAt(Vec3.atCenterOf(scoopPos), 0.8f);
                 Location eye = me.getEyeLocation();
-                org.bukkit.util.Vector dir = sb.getLocation().add(0.5, 0.5, 0.5).toVector().subtract(eye.toVector());
+                org.bukkit.util.Vector dir = sb.getLocation().add(0.5, 0.8, 0.5).toVector().subtract(eye.toVector());
                 double len = dir.length();
                 org.bukkit.util.RayTraceResult hit = len < 1e-4 ? null : w.rayTraceBlocks(eye, dir.normalize(), len + 0.5, org.bukkit.FluidCollisionMode.SOURCE_ONLY, true);
-                boolean blockedByWeb = hit != null && hit.getHitBlock() != null && hit.getHitBlock().getType() == Material.COBWEB;
-                if (!blockedByWeb && len <= 5.5) {
+                boolean blocked = hit != null && hit.getHitBlock() != null && hit.getHitBlock().getType().isOccluding();
+                if (!blocked && len <= 5.5) {
                     sb.setType(Material.AIR);
                     w.playSound(sb.getLocation(), Sound.ITEM_BUCKET_FILL, 1f, 1f);
                     bot.swing(InteractionHand.MAIN_HAND);
@@ -1613,21 +1676,27 @@ public final class BotBrain {
         boolean feetWeb = fb.getType() == Material.COBWEB, headWeb = hb.getType() == Material.COBWEB;
         if (!feetWeb && !headWeb) return false;
         int slot = hotbarSlot(me, Material.WATER_BUCKET);
+        if (slot < 0) slot = findInInventory(me, Material.WATER_BUCKET);
         if (slot < 0) return false;
         ItemStack bucket = me.getInventory().getItem(slot);
-        if (bucket == null || bucket.getType() != Material.WATER_BUCKET) return false; // never spawn water
+        if (bucket == null || bucket.getType() != Material.WATER_BUCKET) return false; // never spawn water from nowhere
         org.bukkit.block.Block target = feetWeb ? fb : hb;
-        lookAt(new Vec3(target.getX() + 0.5, target.getY() + 0.5, target.getZ() + 0.5), 0.9f);
         Location eye = me.getEyeLocation();
         org.bukkit.util.Vector dir = target.getLocation().add(0.5, 0.5, 0.5).toVector().subtract(eye.toVector());
         double len = dir.length();
         if (len > 5.0) return false;
-        org.bukkit.util.RayTraceResult hit = w.rayTraceBlocks(eye, dir.normalize(), len, org.bukkit.FluidCollisionMode.NEVER, true);
+        org.bukkit.util.RayTraceResult hit = len < 1e-4 ? null : w.rayTraceBlocks(eye, dir.normalize(), len, org.bukkit.FluidCollisionMode.NEVER, true);
         if (hit != null && hit.getHitBlock() != null) {
             org.bukkit.block.Block hb2 = hit.getHitBlock();
             if (!(hb2.getX() == target.getX() && hb2.getY() == target.getY() && hb2.getZ() == target.getZ()) && hb2.getType() != Material.COBWEB) return false;
         }
+        if (slot > 8) {
+            ItemStack a = me.getInventory().getItem(UTIL), b = me.getInventory().getItem(slot);
+            me.getInventory().setItem(UTIL, b); me.getInventory().setItem(slot, a);
+            slot = UTIL;
+        }
         me.getInventory().setHeldItemSlot(slot);
+        lookAt(new Vec3(target.getX() + 0.5, target.getY() + 0.5, target.getZ() + 0.5), 0.9f);
         target.setType(Material.WATER);
         me.getInventory().setItem(slot, new ItemStack(Material.BUCKET));
         bot.swing(InteractionHand.MAIN_HAND);
@@ -1636,30 +1705,6 @@ public final class BotBrain {
         webWaterCd = 60; restoreAt = t + 30;
         return true;
     }
-
-    // ===================================================================== survival
-    /**
-     * In water: float by default, but dive when the target is below us (or when running away through water).
-     * The server has no "hold shift to sink" for a client-less player, so we push the bot down ourselves and
-     * sprint, because a sprinting swimmer follows the direction it is looking. Bots surface when they run low on air.
-     */
-    private void survival() {
-        if (bot.isInWater()) {
-            boolean surface = bot.getAirSupply() < 100;
-            if (diveWanted && !surface) {
-                bot.setJumping(false);
-                Vec3 v = bot.getDeltaMovement();
-                if (v.y > -0.3) bot.setDeltaMovement(v.x, v.y - 0.05, v.z);
-                bot.setSprinting(true);
-            } else bot.setJumping(true);
-            if (Math.abs(bot.zza) + Math.abs(bot.xxa) > 0.1f) bot.setSprinting(true);
-        }
-        if (bot.isInLava()) bot.setJumping(true);
-    }
-
-    // ===================================================================== aiming and steering helpers
-    private double reach(Entity te) {
-        Vec3 e = bot.getEyePosition(); AABB b = te.getBoundingBox();
         return e.distanceTo(new Vec3(Mth.clamp(e.x, b.minX, b.maxX), Mth.clamp(e.y, b.minY, b.maxY), Mth.clamp(e.z, b.minZ, b.maxZ)));
     }
     private double angleTo(Entity te) {

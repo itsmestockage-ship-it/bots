@@ -21,14 +21,15 @@ public final class KitStore {
         return s;
     }
     private static void armor(Map<Integer, ItemStack> k, String tier, int prot) {
-        k.put(39, it(Material.valueOf(tier + "_HELMET"), 1, Enchantment.PROTECTION, prot));
-        k.put(38, it(Material.valueOf(tier + "_CHESTPLATE"), 1, Enchantment.PROTECTION, prot));
-        k.put(37, it(Material.valueOf(tier + "_LEGGINGS"), 1, Enchantment.PROTECTION, prot));
-        k.put(36, it(Material.valueOf(tier + "_BOOTS"), 1, Enchantment.PROTECTION, prot));
+        k.put(39, it(Material.valueOf(tier + "_HELMET"), 1, Enchantment.PROTECTION, prot, Enchantment.UNBREAKING, 3));
+        k.put(38, it(Material.valueOf(tier + "_CHESTPLATE"), 1, Enchantment.PROTECTION, prot, Enchantment.UNBREAKING, 3));
+        k.put(37, it(Material.valueOf(tier + "_LEGGINGS"), 1, Enchantment.PROTECTION, prot, Enchantment.UNBREAKING, 3));
+        k.put(36, it(Material.valueOf(tier + "_BOOTS"), 1, Enchantment.PROTECTION, prot, Enchantment.UNBREAKING, 3, Enchantment.FEATHER_FALLING, 4));
     }
     private static void add(String name, Map<Integer, ItemStack> k) { BUILTIN.put(name, k); }
 
     static {
+        // ---- Existing/simple kits ----
         Map<Integer, ItemStack> k = new HashMap<>();
         armor(k, "DIAMOND", 3);
         k.put(0, it(Material.DIAMOND_SWORD, 1, Enchantment.SHARPNESS, 3)); k.put(1, it(Material.BOW, 1, Enchantment.POWER, 3));
@@ -51,8 +52,8 @@ public final class KitStore {
         add("axe-rush", k);
 
         k = new HashMap<>(); armor(k, "NETHERITE", 4);
-        k.put(0, it(Material.MACE, 1)); k.put(1, it(Material.NETHERITE_AXE, 1, Enchantment.SHARPNESS, 5)); k.put(2, it(Material.GOLDEN_APPLE, 12));
-        k.put(3, it(Material.ENDER_PEARL, 8)); k.put(4, it(Material.NETHERITE_PICKAXE, 1)); k.put(5, it(Material.COBBLESTONE, 64)); k.put(6, it(Material.WIND_CHARGE, 64));
+        k.put(0, it(Material.MACE, 1, Enchantment.DENSITY, 5, Enchantment.UNBREAKING, 3, Enchantment.MENDING, 1)); k.put(1, it(Material.NETHERITE_AXE, 1, Enchantment.SHARPNESS, 5));
+        k.put(2, it(Material.GOLDEN_APPLE, 12)); k.put(3, it(Material.ENDER_PEARL, 8)); k.put(4, it(Material.NETHERITE_PICKAXE, 1)); k.put(5, it(Material.COBBLESTONE, 64)); k.put(6, it(Material.WIND_CHARGE, 64));
         k.put(7, it(Material.COOKED_BEEF, 32)); k.put(8, it(Material.WATER_BUCKET, 1));
         add("mace-smasher", k);
 
@@ -74,16 +75,194 @@ public final class KitStore {
         k = new HashMap<>(); armor(k, "LEATHER", 0);
         k.put(0, it(Material.WOODEN_SWORD, 1)); k.put(4, it(Material.WOODEN_PICKAXE, 1)); k.put(7, it(Material.BREAD, 8));
         add("noob", k);
+
+        // ---- PvPHQ / MCPvP style kits (1.21.4 compatible names) ----
+        // Sword: clean duel kit.
+        k = new HashMap<>(); armor(k, "DIAMOND", 4);
+        k.put(0, it(Material.DIAMOND_SWORD, 1, Enchantment.SHARPNESS, 5, Enchantment.UNBREAKING, 3, Enchantment.FIRE_ASPECT, 2));
+        k.put(1, it(Material.ENDER_PEARL, 16));
+        k.put(2, it(Material.GOLDEN_APPLE, 8));
+        k.put(7, it(Material.COOKED_BEEF, 64));
+        k.put(8, it(Material.WATER_BUCKET, 1));
+        add("sword", k);
+
+        // Axe: axe+shield duel.
+        k = new HashMap<>(); armor(k, "DIAMOND", 4);
+        k.put(0, it(Material.DIAMOND_AXE, 1, Enchantment.SHARPNESS, 5, Enchantment.UNBREAKING, 3));
+        k.put(1, it(Material.DIAMOND_SWORD, 1, Enchantment.SHARPNESS, 5, Enchantment.UNBREAKING, 3));
+        k.put(2, it(Material.GOLDEN_APPLE, 8));
+        k.put(3, it(Material.ENDER_PEARL, 8));
+        k.put(7, it(Material.COOKED_BEEF, 64));
+        k.put(8, it(Material.WATER_BUCKET, 1));
+        k.put(40, it(Material.SHIELD, 1));
+        add("axe", k);
+
+        // Netherite Pot (nethpot): common pot layout.
+        k = new HashMap<>(); armor(k, "NETHERITE", 1);
+        k.put(0, it(Material.NETHERITE_SWORD, 1, Enchantment.SHARPNESS, 5, Enchantment.UNBREAKING, 3, Enchantment.FIRE_ASPECT, 2));
+        k.put(1, it(Material.ENDER_PEARL, 16));
+        k.put(2, it(Material.GOLDEN_APPLE, 8));
+        k.put(7, it(Material.COOKED_BEEF, 64));
+        k.put(8, it(Material.POTION, 1)); // placeholder replaced below? keep normal; pots below
+        add("nethpot", k);
+
+        // Diamond Pot.
+        k = new HashMap<>(); armor(k, "DIAMOND", 1);
+        k.put(0, it(Material.DIAMOND_SWORD, 1, Enchantment.SHARPNESS, 5, Enchantment.UNBREAKING, 3, Enchantment.FIRE_ASPECT, 2));
+        k.put(1, it(Material.ENDER_PEARL, 16));
+        k.put(2, it(Material.GOLDEN_APPLE, 8));
+        k.put(7, it(Material.COOKED_BEEF, 64));
+        add("diamondpot", k);
+
+        // SMP (netherite SMP style).
+        k = new HashMap<>(); armor(k, "NETHERITE", 4);
+        k.put(0, it(Material.NETHERITE_SWORD, 1, Enchantment.SHARPNESS, 5, Enchantment.UNBREAKING, 3, Enchantment.FIRE_ASPECT, 2));
+        k.put(1, it(Material.NETHERITE_AXE, 1, Enchantment.SHARPNESS, 5, Enchantment.UNBREAKING, 3, Enchantment.EFFICIENCY, 5));
+        k.put(2, it(Material.GOLDEN_APPLE, 16));
+        k.put(3, it(Material.ENDER_PEARL, 16));
+        k.put(4, it(Material.COBWEB, 16));
+        k.put(5, it(Material.EXPERIENCE_BOTTLE, 64));
+        k.put(6, it(Material.NETHERITE_PICKAXE, 1, Enchantment.EFFICIENCY, 5, Enchantment.UNBREAKING, 3));
+        k.put(7, it(Material.COOKED_BEEF, 64));
+        k.put(8, it(Material.WATER_BUCKET, 1));
+        k.put(40, it(Material.TOTEM_OF_UNDYING, 1));
+        add("smp", k);
+
+        // Diamond SMP.
+        k = new HashMap<>(); armor(k, "DIAMOND", 4);
+        k.put(0, it(Material.DIAMOND_SWORD, 1, Enchantment.SHARPNESS, 5, Enchantment.UNBREAKING, 3, Enchantment.FIRE_ASPECT, 2));
+        k.put(1, it(Material.DIAMOND_AXE, 1, Enchantment.SHARPNESS, 5, Enchantment.UNBREAKING, 3));
+        k.put(2, it(Material.GOLDEN_APPLE, 16));
+        k.put(3, it(Material.ENDER_PEARL, 16));
+        k.put(4, it(Material.COBWEB, 8));
+        k.put(5, it(Material.EXPERIENCE_BOTTLE, 64));
+        k.put(7, it(Material.COOKED_BEEF, 64));
+        k.put(8, it(Material.WATER_BUCKET, 1));
+        k.put(40, it(Material.SHIELD, 1));
+        add("diamondsmp", k);
+
+        // Cart PvP kit.
+        k = new HashMap<>(); armor(k, "NETHERITE", 2);
+        k.put(36, it(Material.NETHERITE_BOOTS, 1, Enchantment.PROTECTION, 2, Enchantment.BLAST_PROTECTION, 4, Enchantment.UNBREAKING, 3, Enchantment.FEATHER_FALLING, 4));
+        k.put(0, it(Material.NETHERITE_SWORD, 1, Enchantment.SHARPNESS, 5, Enchantment.UNBREAKING, 3));
+        k.put(1, it(Material.BOW, 1, Enchantment.FLAME, 1, Enchantment.POWER, 4, Enchantment.UNBREAKING, 3, Enchantment.INFINITY, 1));
+        k.put(2, it(Material.CROSSBOW, 1, Enchantment.QUICK_CHARGE, 3, Enchantment.UNBREAKING, 3, Enchantment.MENDING, 1));
+        k.put(3, it(Material.GOLDEN_APPLE, 16));
+        k.put(4, it(Material.ENDER_PEARL, 16));
+        k.put(5, it(Material.RAIL, 64));
+        k.put(6, it(Material.TNT_MINECART, 16));
+        k.put(7, it(Material.COOKED_BEEF, 64));
+        k.put(8, it(Material.WATER_BUCKET, 1));
+        k.put(9, it(Material.ARROW, 1));
+        k.put(10, it(Material.FLINT_AND_STEEL, 1));
+        k.put(11, it(Material.COBWEB, 16));
+        k.put(40, it(Material.TOTEM_OF_UNDYING, 1));
+        add("cart", k);
+
+        // Crystal PvP kit.
+        k = new HashMap<>(); armor(k, "NETHERITE", 2);
+        k.put(36, it(Material.NETHERITE_BOOTS, 1, Enchantment.PROTECTION, 2, Enchantment.BLAST_PROTECTION, 4, Enchantment.UNBREAKING, 3));
+        k.put(37, it(Material.NETHERITE_LEGGINGS, 1, Enchantment.PROTECTION, 2, Enchantment.BLAST_PROTECTION, 4, Enchantment.UNBREAKING, 3));
+        k.put(0, it(Material.NETHERITE_SWORD, 1, Enchantment.SHARPNESS, 5, Enchantment.UNBREAKING, 3));
+        k.put(1, it(Material.END_CRYSTAL, 64));
+        k.put(2, it(Material.OBSIDIAN, 64));
+        k.put(3, it(Material.RESPAWN_ANCHOR, 64));
+        k.put(4, it(Material.GLOWSTONE, 64));
+        k.put(5, it(Material.ENDER_PEARL, 16));
+        k.put(6, it(Material.GOLDEN_APPLE, 64));
+        k.put(7, it(Material.EXPERIENCE_BOTTLE, 64));
+        k.put(8, it(Material.TOTEM_OF_UNDYING, 1));
+        k.put(40, it(Material.TOTEM_OF_UNDYING, 1));
+        add("crystal", k);
+
+        // Mace PvP (PvPHQ/mace meta, no elytra forced).
+        k = new HashMap<>(); armor(k, "NETHERITE", 4);
+        k.put(0, it(Material.MACE, 1, Enchantment.DENSITY, 5, Enchantment.BREACH, 4, Enchantment.WIND_BURST, 1, Enchantment.UNBREAKING, 3, Enchantment.MENDING, 1));
+        k.put(1, it(Material.NETHERITE_SWORD, 1, Enchantment.SHARPNESS, 5, Enchantment.UNBREAKING, 3));
+        k.put(2, it(Material.NETHERITE_AXE, 1, Enchantment.SHARPNESS, 5, Enchantment.UNBREAKING, 3));
+        k.put(3, it(Material.ENDER_PEARL, 16));
+        k.put(4, it(Material.WIND_CHARGE, 64));
+        k.put(5, it(Material.GOLDEN_APPLE, 16));
+        k.put(6, it(Material.WATER_BUCKET, 1));
+        k.put(7, it(Material.COOKED_BEEF, 64));
+        k.put(8, it(Material.ENDER_PEARL, 16));
+        k.put(40, it(Material.TOTEM_OF_UNDYING, 1));
+        add("mace", k);
+
+        // Elytra mace (separate kit name for /givekit).
+        k = new HashMap<>(); armor(k, "NETHERITE", 4);
+        k.put(38, it(Material.ELYTRA, 1, Enchantment.UNBREAKING, 3, Enchantment.MENDING, 1));
+        k.put(0, it(Material.MACE, 1, Enchantment.DENSITY, 5, Enchantment.BREACH, 4, Enchantment.WIND_BURST, 1, Enchantment.UNBREAKING, 3, Enchantment.MENDING, 1));
+        k.put(1, it(Material.NETHERITE_SWORD, 1, Enchantment.SHARPNESS, 5, Enchantment.UNBREAKING, 3));
+        k.put(2, it(Material.FIREWORK_ROCKET, 64));
+        k.put(3, it(Material.WIND_CHARGE, 64));
+        k.put(4, it(Material.ENDER_PEARL, 16));
+        k.put(5, it(Material.GOLDEN_APPLE, 16));
+        k.put(6, it(Material.NETHERITE_CHESTPLATE, 1, Enchantment.PROTECTION, 4, Enchantment.UNBREAKING, 3)); // swap armor
+        k.put(7, it(Material.COOKED_BEEF, 64));
+        k.put(8, it(Material.WATER_BUCKET, 1));
+        k.put(40, it(Material.TOTEM_OF_UNDYING, 1));
+        add("elytramace", k);
+
+        // Unstable SMP style (stacked but not absurdly impossible).
+        k = new HashMap<>(); armor(k, "NETHERITE", 4);
+        k.put(0, it(Material.NETHERITE_SWORD, 1, Enchantment.SHARPNESS, 5, Enchantment.UNBREAKING, 3, Enchantment.FIRE_ASPECT, 2, Enchantment.LOOTING, 3));
+        k.put(1, it(Material.NETHERITE_AXE, 1, Enchantment.SHARPNESS, 5, Enchantment.EFFICIENCY, 5, Enchantment.UNBREAKING, 3));
+        k.put(2, it(Material.MACE, 1, Enchantment.DENSITY, 5, Enchantment.UNBREAKING, 3));
+        k.put(3, it(Material.ENDER_PEARL, 16));
+        k.put(4, it(Material.GOLDEN_APPLE, 32));
+        k.put(5, it(Material.WIND_CHARGE, 64));
+        k.put(6, it(Material.EXPERIENCE_BOTTLE, 64));
+        k.put(7, it(Material.COOKED_BEEF, 64));
+        k.put(8, it(Material.WATER_BUCKET, 1));
+        k.put(9, it(Material.COBWEB, 16));
+        k.put(10, it(Material.OBSIDIAN, 64));
+        k.put(11, it(Material.END_CRYSTAL, 16));
+        k.put(40, it(Material.TOTEM_OF_UNDYING, 1));
+        add("unstable", k);
     }
 
     static {
+        // Add common potions to existing combat kits.
         for (String n : new String[]{"sword-shield", "axe-rush", "mace-smasher", "tank"}) {
             Map<Integer, ItemStack> k = BUILTIN.get(n);
+            if (k == null) continue;
             k.put(18, Kits.pot(org.bukkit.potion.PotionType.FIRE_RESISTANCE)); k.put(19, Kits.pot(org.bukkit.potion.PotionType.STRONG_SWIFTNESS));
             k.put(20, Kits.pot(org.bukkit.potion.PotionType.STRONG_STRENGTH)); k.put(21, Kits.pot(org.bukkit.potion.PotionType.STRONG_HEALING));
             k.put(22, Kits.pot(org.bukkit.potion.PotionType.STRONG_HEALING)); k.put(23, Kits.pot(org.bukkit.potion.PotionType.STRONG_HEALING));
             k.put(24, Kits.pot(org.bukkit.potion.PotionType.INVISIBILITY));
         }
+        // PvPHQ/MCPvP style pot kits.
+        fillPotKit("nethpot");
+        fillPotKit("diamondpot");
+        // SMP/unstable buff+heal pots.
+        for (String n : new String[]{"smp", "diamondsmp", "unstable", "mace"}) {
+            Map<Integer, ItemStack> k = BUILTIN.get(n);
+            if (k == null) continue;
+            k.put(27, Kits.pot(org.bukkit.potion.PotionType.STRONG_STRENGTH));
+            k.put(28, Kits.pot(org.bukkit.potion.PotionType.STRONG_SWIFTNESS));
+            k.put(29, Kits.pot(org.bukkit.potion.PotionType.FIRE_RESISTANCE));
+            k.put(30, Kits.pot(org.bukkit.potion.PotionType.STRONG_HEALING));
+            k.put(31, Kits.pot(org.bukkit.potion.PotionType.STRONG_HEALING));
+            k.put(32, Kits.pot(org.bukkit.potion.PotionType.STRONG_HEALING));
+            k.put(33, Kits.pot(org.bukkit.potion.PotionType.STRONG_HEALING));
+        }
+    }
+
+    private static void fillPotKit(String name) {
+        Map<Integer, ItemStack> k = BUILTIN.get(name);
+        if (k == null) return;
+        // Common pot PvP hotbar/inventory: speed+str+fire res+many instant health.
+        k.put(9, Kits.pot(org.bukkit.potion.PotionType.STRONG_SWIFTNESS));
+        k.put(10, Kits.pot(org.bukkit.potion.PotionType.STRONG_STRENGTH));
+        k.put(11, Kits.pot(org.bukkit.potion.PotionType.FIRE_RESISTANCE));
+        int slot = 18;
+        for (int i = 0; i < 18 && slot < 36; i++) {
+            if (k.containsKey(slot)) { slot++; i--; continue; }
+            k.put(slot++, Kits.pot(org.bukkit.potion.PotionType.STRONG_HEALING));
+        }
+        k.put(8, it(Material.ENDER_PEARL, 16));
+        k.put(7, it(Material.COOKED_BEEF, 64));
     }
 
     private static File dir() { File d = new File(Bots.I.getDataFolder(), "kits"); d.mkdirs(); return d; }

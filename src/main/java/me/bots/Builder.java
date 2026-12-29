@@ -102,12 +102,21 @@ final class Builder {
 
     private void selectTool(BlockState st) {
         float best = 1f; int slot = -1;
+        Material block = st.getBukkitMaterial();
         for (int i = 0; i < 9; i++) {
             net.minecraft.world.item.ItemStack is = bot.getInventory().getItem(i);
+            if (is.isEmpty()) continue;
             float s = is.getDestroySpeed(st);
-            if (s > best) { best = s; slot = i; }
+            String name = bot.getBukkitEntity().getInventory().getItem(i) == null ? "" : bot.getBukkitEntity().getInventory().getItem(i).getType().name();
+            // Prefer the right tool class so bots don't mine stone with an axe/sword when a pickaxe exists.
+            boolean preferred = (block != null && (block.name().endsWith("_LOG") || block.name().endsWith("_WOOD") || block.name().endsWith("_PLANKS") || block == Material.CRAFTING_TABLE || block == Material.CHEST)) ? name.endsWith("_AXE")
+                    : (block != null && (block.name().contains("STONE") || block.name().contains("DEEPSLATE") || block.name().contains("BRICK") || block == Material.OBSIDIAN || block == Material.NETHERRACK || block.name().endsWith("_ORE"))) ? name.endsWith("_PICKAXE")
+                    : (block != null && (block == Material.DIRT || block == Material.GRASS_BLOCK || block == Material.SAND || block == Material.GRAVEL || block == Material.SOUL_SAND)) ? name.endsWith("_SHOVEL")
+                    : false;
+            float score = s + (preferred ? 100f : 0f);
+            if (score > best) { best = score; slot = i; }
         }
-        if (slot >= 0) bot.getBukkitEntity().getInventory().setHeldItemSlot(slot);
+        if (slot >= 0) { bot.getBukkitEntity().getInventory().setHeldItemSlot(slot); brain.restoreHeldLater(4); }
     }
 
     Material pickBlock(Player me) {

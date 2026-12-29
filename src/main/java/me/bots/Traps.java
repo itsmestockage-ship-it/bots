@@ -198,6 +198,8 @@ public final class Traps {
         }
     }
 
+    public static boolean onPadPublic(Player p, Trap t) { return onPad(p, t); }
+
     private static boolean onPad(Player p, Trap t) {
         Location l = p.getLocation();
         return Math.abs(l.getX() - (t.center.getX() + 0.5)) <= RADIUS + 0.2
