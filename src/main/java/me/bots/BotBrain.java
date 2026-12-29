@@ -1705,8 +1705,6 @@ public final class BotBrain {
         webWaterCd = 60; restoreAt = t + 30;
         return true;
     }
-        return e.distanceTo(new Vec3(Mth.clamp(e.x, b.minX, b.maxX), Mth.clamp(e.y, b.minY, b.maxY), Mth.clamp(e.z, b.minZ, b.maxZ)));
-    }
     private double angleTo(Entity te) {
         Vec3 look = bot.getLookAngle();
         Vec3 to = te.getBoundingBox().getCenter().subtract(bot.getEyePosition()).normalize();
