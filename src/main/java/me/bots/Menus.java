@@ -221,7 +221,7 @@ public final class Menus implements Listener {
         inv.setItem(12, it(Material.COMPASS, "Roam around me (radius " + m.radius + ")", "Patrols a set area, right-click to change radius"));
         inv.setItem(17, it(Material.GLOWSTONE, "Roam around block I look at", "Patrols the area around the block you target"));
         inv.setItem(13, it(Material.DIAMOND_SWORD, NamedTextColor.RED, "Hunt a player or bot", "Pick who this bot should chase"));
-        inv.setItem(14, it(Material.LEASH, "Follow me", "Trails behind you like a companion"));
+        inv.setItem(14, it(Material.LEAD, "Follow me", "Trails behind you like a companion"));
         inv.setItem(15, it(Material.IRON_PICKAXE, "Dig for me", "Mines the block you look at, follows you"));
         inv.setItem(16, it(Material.BARRIER, NamedTextColor.RED, "Clear orders", "Back to normal AI"));
         inv.setItem(22, it(Material.PAPER, "Order radius: " + m.radius, HINT));

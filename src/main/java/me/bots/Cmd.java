@@ -240,7 +240,7 @@ public final class Cmd implements CommandExecutor, TabCompleter {
         count = Math.max(1, Math.min(50, count));
         Location center = spawnPoint(p);
         Vector fwd = p.getLocation().getDirection().setY(0).normalize();
-        if (fwd.lengthSqr() < 1e-4) fwd = new Vector(0, 0, 1);
+        if (fwd.lengthSquared() < 1e-4) fwd = new Vector(0, 0, 1);
         Vector right = new Vector(-fwd.getZ(), 0, fwd.getX());
         for (int i = 0; i < count; i++) {
             int row = i / 5, col = (i % 5) - 2;
