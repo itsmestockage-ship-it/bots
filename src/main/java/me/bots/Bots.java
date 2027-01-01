@@ -45,11 +45,46 @@ public final class Bots extends JavaPlugin implements Listener {
         return Bukkit.getCurrentTick() - NOISE.getOrDefault(e.getUniqueId(), -99999) < window;
     }
     public static double aggro = 24;
-    public static List<String> skinNames = List.of("jeb_", "Dinnerbone", "Notch", "Grumm", "Searge", "slicedlime");
+    /** ~180 real Minecraft usernames (Mojang, Hermits, creators, PvP players); extended by config.yml, skins.txt and server players. */
+    public static List<String> skinNames = List.of(
+            // Mojang / originals
+            "Notch", "jeb_", "Dinnerbone", "Grumm", "Searge", "slicedlime", "Cojomax99", "KingBugs",
+            "ladyagny", "profmaven", "Kappe", "Mojang", "Mcphedran", "Frums", "C418", "Kumiho",
+            // Hermitcraft / Mindcrack / redstone & build veterans
+            "Xisuma", "MumboJumbo", "Grian", "GoodTimesWithScar", "Cubfan135", "FalseSymmetry",
+            "Etho", "BdoubleO100", "VintageBeef", "Docm77", "TangoTek", "ImpulseSV", "Keralis",
+            "Zedaph", "StressMonster101", "Xbcrafted", "EvilJester", "Welsnight", "iGoodie",
+            "Zisteau", "PauseUnpause", "Guude", "GenerikB", "Nebris", "Millbee", "PyroPuncher",
+            "Pakratt13", "Bluebaboon101", "SethBling", "MCGamer", "Aureylian", "Vechs", "KurtJMac",
+            "BTC", "AvidyaZEN", "Hermitcraft", "Mindcrack", "Scar", "Jimmy", "Wels",
+            // Dream SM P / SMP creators
+            "Dream", "GeorgeNotFound", "Sapnap", "KarlJacobs", "Quackity", "BadBoyHalo", "Skeppy",
+            "Technoblade", "TommyInnit", "Tubbo", "Ranboo", "Philza", "WilburSoot", "NikiNihachu",
+            "JackManifold", "Fundy", "Eret", "Ponk", "Callahan", "AwesamSimon", "CaptainPuffy",
+            "Purpled", "Slimecicle", "Hannahxxrose", "TinaKitten", "Michaelmcchill", "Antfrost",
+            "FoolishGames", "ClementineEats", "DreamXD", "KreekCraft", "ItsFunneh",
+            // Classic and modern Minecraft YouTubers / PvP
+            "StampyLongNose", "CaptainSparklez", "Syndicate", "Vikkstar123", "Lachlan", "MrBeast",
+            "h2oDelirious", "H2ODelirious", "IBallisticSquid", "LuiCalibre", "KryozGaming", "Mergio",
+            "SamGladiator", "BajanCanadian", "JeromeASF", "TubesAndTrees", "TheDooo", "MrWarmth",
+            "AshTinyTerror", "CreamyChicken", "Wisp", "AntVenom", "SimplySarc", "SquareHimself",
+            "FitMC", "xNestorio", "SSundee", "PrestonPlayz", "Unspeakable", "PewDiePie",
+            "Jacksepticeye", "Corin", "Hoplite", "Kryo",
+            // A few well-known skin/name accounts
+            "xX_Stealth_Xx", "PvP_King", "SwordMaster", "ShadowMCT", "CartLord", "MaceGod");
     public File styleDir;
 
-    private static final String[] A = {"Shadow", "Pixel", "Frost", "Ghost", "Nova", "Blaze", "Cobalt", "Mystic", "Turbo", "Zen", "Lunar", "Toxic", "Rift", "Sky"};
-    private static final String[] B = {"Wolf", "Fox", "Gamer", "Slayer", "Knight", "Pvp", "Ninja", "Panda", "Dash", "Craft", "Bolt", "Hawk", "Viper", "Reaper"};
+    private static final String[] A = {"Shadow", "Pixel", "Frost", "Ghost", "Nova", "Blaze", "Cobalt", "Mystic", "Turbo", "Zen", "Lunar", "Toxic", "Rift", "Sky",
+            "Vex", "Kryo", "Nyx", "Onyx", "Aura", "Rune", "Fable", "Cipher", "Echo", "Ember", "Cinder", "Dusk", "Dawn", "Solar", "Astral", "Vortex",
+            "Tempest", "Quake", "Bolt", "Wraith", "Specter", "Phantom", "Reaper", "Shade", "Silent", "Hollow", "Glitch", "Byte", "Hex", "Jade", "Opal",
+            "Crimson", "Ivory", "Obsidian", "Quartz", "Amber", "Venom", "Plague", "Hyper", "Nitro", "Blitz", "Sprint", "Drift", "Kitsune", "Katana",
+            "Mace", "Cart", "Elytra", "Pizza", "Wedge", "Hoplite", "Tactical", "Chaotic", "Feral", "Sly", "Vivid", "Crux", "Valkyr", "Aether"};
+    private static final String[] B = {"Wolf", "Fox", "Gamer", "Slayer", "Knight", "Pvp", "Ninja", "Panda", "Dash", "Craft", "Bolt", "Hawk", "Viper", "Reaper",
+            "Cobra", "Dragon", "Tiger", "Lynx", "Raven", "Falcon", "Crow", "Lion", "Panther", "Paladin", "Ranger", "Rogue", "Assassin", "Warden", "Sentinel",
+            "Vanguard", "Archer", "Mage", "Warlock", "Berserker", "Gladiator", "Champion", "Koala", "Ocelot", "Bison", "Shade", "Wisp", "Spark", "Fang",
+            "Claw", "Talon", "Horn", "Fury", "Rage", "Bane", "Hex", "Sigil", "Rune", "Blade", "Edge", "Spike", "Shot", "Strike", "Burst", "Wave", "Tide",
+            "Storm", "Flare", "Glow", "Frost", "Flame", "Ash", "Soot", "Iron", "Steel", "Gold", "Diamond", "Netherite", "Creeper", "Endie", "Warden"};
+    private static final String[] C = {"", "", "", "X", "YT", "tv", "gg", "_", "99", "77", "13", "404", "0", "Prime", "Jr", "EX", "II", "V", "AI"};
 
     /** What to spawn. A null field means "pick randomly for each bot". */
     public static final class SpawnReq {
@@ -196,15 +231,23 @@ public final class Bots extends JavaPlugin implements Listener {
         MinecraftServer.getServer().getPlayerList().remove(b);
     }
     private static String uniqueName(Random r) {
-        for (int i = 0; i < 60; i++) {
-            String n = A[r.nextInt(A.length)] + B[r.nextInt(B.length)] + (r.nextBoolean() ? String.valueOf(r.nextInt(100)) : "");
-            if (n.length() <= 16 && !BOTS.containsKey(n.toLowerCase())) return n;
+        for (int i = 0; i < 80; i++) {
+            String n;
+            switch (r.nextInt(5)) {
+                case 0 -> n = A[r.nextInt(A.length)] + B[r.nextInt(B.length)];
+                case 1 -> n = A[r.nextInt(A.length)] + "_" + B[r.nextInt(B.length)];
+                case 2 -> n = A[r.nextInt(A.length)] + B[r.nextInt(B.length)] + C[r.nextInt(C.length)];
+                case 3 -> n = A[r.nextInt(A.length)] + r.nextInt(10) + B[r.nextInt(B.length)];
+                default -> n = B[r.nextInt(B.length)] + A[r.nextInt(A.length)] + (r.nextBoolean() ? String.valueOf(r.nextInt(90) + 10) : "");
+            }
+            if (n.length() <= 16 && !BOTS.containsKey(n.toLowerCase()) && Bukkit.getPlayerExact(n) == null) return n;
         }
         return "Bot" + (System.nanoTime() % 100000);
     }
 
     // ---------- events ----------
-    @EventHandler public void onJoin(PlayerJoinEvent e) { if (isBot(e.getPlayer())) e.joinMessage(null); }
+    /** Bots join like ordinary players, so they get the normal "joined the game" message. */
+    @EventHandler public void onJoin(PlayerJoinEvent e) { }
     @EventHandler public void onQuit(PlayerQuitEvent e) {
         if (!isBot(e.getPlayer())) return;
         if (!SHOW_QUIT.remove(e.getPlayer().getUniqueId())) e.quitMessage(null);      // death-banned bots keep the normal "left the game" message

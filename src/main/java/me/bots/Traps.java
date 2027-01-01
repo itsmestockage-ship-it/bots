@@ -8,7 +8,6 @@ import org.bukkit.Material;
 import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.block.Block;
-import org.bukkit.block.data.Powerable;
 import org.bukkit.craftbukkit.entity.CraftEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.potion.PotionEffectType;
@@ -16,71 +15,81 @@ import org.bukkit.potion.PotionEffectType;
 import java.util.*;
 
 /**
- * 5x5 flat-ground traps for TRAPPER bots. Two traps are planted in loaded chunks when a trapper spawns.
- * The pad is marked with a dark border, a pressure plate in the middle and a lever on a post beside it.
- * When a player steps onto the pad and the owner has a good opportunity, the bot pulls the lever:
- * cobblestone walls rise around the pad (with a gap on the bot's side), cobwebs drop at the victim's
- * feet, and the bot rushes in to finish them. Traps re-arm after a while so they keep being useful.
+ * Flat-ground traps for TRAPPER bots, modelled on the two litematics:
+ *   28979 - "5x1 flat ground trap":  a straight 5-long 1-wide retracting floor strip
+ *           (red-wool camo markings over the hidden piston/slime/honey bar).
+ *   29228 - "pizza flat ground trap": a diagonal retracting floor line with a
+ *           triangular red-wool wedge marking the trigger/panel area.
+ *
+ * Both are flat and invisible until they spring: the marked floor panels drop into a
+ * hidden 5-deep shaft (with cobweb at the bottom), the owner rushes the victim in the
+ * pit, and the floor re-extends afterwards so the trap can be reused.
  */
 public final class Traps {
+    public enum Style { STRAIGHT, PIZZA }
+    public enum State { ARMED, TRIGGERED, SPENT }
+
     public static final class Trap {
         public final String owner;
         public final World world;
-        public final BlockPos center;      // centre of the 5x5 pad, y = floor level
-        public final BlockPos lever;
-        public final List<BlockPos> placed = new ArrayList<>();   // blocks added when the trap was pulled
+        public final Style style;
+        public final BlockPos center;          // centre of the trigger/panel strip, y = surface floor level
+        public final int dx, dz;               // unit direction along the 5-block strip
+        public final BlockPos trigger;         // hidden plate/tripwire position
+        public final List<BlockPos> panels = new ArrayList<>();   // retracting floor panels
+        public final List<BlockPos> deco = new ArrayList<>();     // permanent hidden plate / camo blocks
+        public final List<BlockPos> placed = new ArrayList<>();   // blocks added when sprung (webs)
         public State state = State.ARMED;
         public long plantedAt = now(), armedAt = now(), releaseAt, rearmAt;
         public UUID victim;
 
-        Trap(String owner, World world, BlockPos center, BlockPos lever) {
-            this.owner = owner; this.world = world; this.center = center; this.lever = lever;
+        Trap(String owner, World world, Style style, BlockPos center, int dx, int dz, BlockPos trigger) {
+            this.owner = owner; this.world = world; this.style = style;
+            this.center = center; this.dx = dx; this.dz = dz; this.trigger = trigger;
         }
         public Location location() { return new Location(world, center.getX() + 0.5, center.getY() + 1, center.getZ() + 0.5); }
     }
-    public enum State { ARMED, TRIGGERED, SPENT }
 
     public static final List<Trap> ALL = new ArrayList<>();
     private static final Random RND = new Random();
-    private static final int RADIUS = 2;   // 5x5
 
     private static long now() { return Bots.I == null ? 0 : Bukkit.getCurrentTick(); }
     public static int count() { return ALL.size(); }
     public static int armedCount() { int n = 0; for (Trap t : ALL) if (t.state == State.ARMED) n++; return n; }
 
-    /** Plants up to two traps in loaded chunks around a freshly spawned trapper. */
+    /** Plants up to two flat-ground traps in loaded chunks around a freshly spawned trapper. */
     public static void plantInitial(BotPlayer bot) {
         if (!Settings.on("traps") || !Settings.on("block-edit") || bot.brain == null) return;
         for (int i = 0; i < 2; i++) {
-            BlockPos spot = findSpot(bot, 8 + i * 6, 52);
-            if (spot == null) spot = findSpot(bot, 4, 28);
-            if (spot == null) break;
-            Trap t = build(bot, spot);
+            Style style = (i == 0 || RND.nextBoolean()) ? Style.STRAIGHT : Style.PIZZA;
+            BlockPos spot = findSpot(bot, 8 + i * 6, 52, style);
+            if (spot == null) spot = findSpot(bot, 4, 28, style);
+            if (spot == null) continue;
+            Trap t = build(bot, spot, style);
             if (t != null) ALL.add(t);
         }
     }
 
-    /** Finds a naturally flat 5x5 patch of solid ground with 3 blocks of air above, in a loaded chunk. */
-    private static BlockPos findSpot(BotPlayer bot, int minR, int maxR) {
+    /** Flat grassy patch with clear air above, away from players and existing traps. */
+    private static BlockPos findSpot(BotPlayer bot, int minR, int maxR, Style style) {
         Location base = bot.getBukkitEntity().getLocation();
         World w = base.getWorld();
-        int bx = base.getBlockX(), by = base.getBlockY(), bz = base.getBlockZ();
-        for (int tries = 0; tries < 140; tries++) {
+        int bx = base.getBlockX(), bz = base.getBlockZ();
+        int padR = style == Style.PIZZA ? 6 : 5;
+        for (int tries = 0; tries < 160; tries++) {
             double ang = RND.nextDouble() * Math.PI * 2;
             int r = minR + RND.nextInt(Math.max(1, maxR - minR));
             int cx = bx + (int) Math.round(Math.cos(ang) * r);
             int cz = bz + (int) Math.round(Math.sin(ang) * r);
-            int cy = by + RND.nextInt(9) - 4;
             if (!w.isChunkLoaded(cx >> 4, cz >> 4)) continue;
-            // snap to nearby ground level
-            cy = w.getHighestBlockYAt(cx, cz);
+            int cy = w.getHighestBlockYAt(cx, cz);
+            if (cy < 8 || cy > 240) continue;
             boolean flat = true;
-            for (int x = cx - RADIUS; x <= cx + RADIUS && flat; x++)
-                for (int z = cz - RADIUS; z <= cz + RADIUS; z++) {
+            for (int x = cx - padR; x <= cx + padR && flat; x++)
+                for (int z = cz - padR; z <= cz + padR; z++) {
                     Block floor = w.getBlockAt(x, cy, z);
-                    if (!floor.getType().isSolid() || floor.isLiquid()) { flat = false; break; }
-                    if (isPadBlock(floor.getType())) { flat = false; break; }
-                    for (int y = 1; y <= 3; y++) {
+                    if (!floor.getType().isSolid() || floor.isLiquid() || !isGround(floor.getType())) { flat = false; break; }
+                    for (int y = 1; y <= 4; y++) {
                         Material m = w.getBlockAt(x, cy + y, z).getType();
                         if (m.isSolid() || m == Material.WATER || m == Material.LAVA) { flat = false; break; }
                     }
@@ -89,43 +98,70 @@ public final class Traps {
             boolean tooClose = false;
             for (Trap t : ALL) {
                 if (!t.world.equals(w)) continue;
-                if (Math.hypot(t.center.getX() - cx, t.center.getZ() - cz) < 10) { tooClose = true; break; }
+                if (Math.hypot(t.center.getX() - cx, t.center.getZ() - cz) < 12) { tooClose = true; break; }
             }
             if (tooClose) continue;
             for (Player p : w.getPlayers()) {
                 if (Bots.isBot(p)) continue;
-                if (Math.hypot(p.getLocation().getX() - (cx + 0.5), p.getLocation().getZ() - (cz + 0.5)) < 5) { tooClose = true; break; }
+                if (Math.hypot(p.getLocation().getX() - (cx + 0.5), p.getLocation().getZ() - (cz + 0.5)) < 6) { tooClose = true; break; }
             }
             if (!tooClose) return new BlockPos(cx, cy, cz);
         }
         return null;
     }
 
-    private static boolean isPadBlock(Material m) {
-        return m == Material.STONE_PRESSURE_PLATE || m == Material.LEVER || m == Material.POLISHED_BLACKSTONE
-                || m == Material.POLISHED_DEEPSLATE || m == Material.OAK_FENCE || m == Material.COBWEB;
+    private static boolean isGround(Material m) {
+        return m == Material.GRASS_BLOCK || m == Material.DIRT || m == Material.STONE
+                || m == Material.COBBLESTONE || m == Material.PODZOL || m == Material.COARSE_DIRT;
     }
 
-    /** Builds the 5x5 pad: dark border, pressure plate in the middle, lever on a post at the edge. */
-    private static Trap build(BotPlayer bot, BlockPos c) {
-        Player me = bot.getBukkitEntity();
-        World w = me.getWorld();
-        Material border = me.getInventory().contains(Material.POLISHED_BLACKSTONE) ? Material.POLISHED_BLACKSTONE
-                : me.getInventory().contains(Material.POLISHED_DEEPSLATE) ? Material.POLISHED_DEEPSLATE : Material.COBBLESTONE;
-        for (int dx = -RADIUS; dx <= RADIUS; dx++)
-            for (int dz = -RADIUS; dz <= RADIUS; dz++) {
-                if (Math.abs(dx) == RADIUS || Math.abs(dz) == RADIUS) {
-                    Block b = w.getBlockAt(c.getX() + dx, c.getY(), c.getZ() + dz);
-                    if (b.getType() != border) b.setType(border);
-                }
-            }
-        w.getBlockAt(c.getX(), c.getY(), c.getZ()).setType(Material.STONE_PRESSURE_PLATE);
-        Block post = w.getBlockAt(c.getX() + RADIUS + 1, c.getY(), c.getZ());
-        post.setType(Material.OAK_FENCE);
-        Block lever = w.getBlockAt(c.getX() + RADIUS + 1, c.getY() + 1, c.getZ());
-        lever.setType(Material.LEVER);
-        w.playSound(new Location(w, c.getX() + 0.5, c.getY() + 1, c.getZ() + 0.5), Sound.BLOCK_STONE_PLACE, 0.8f, 1f);
-        return new Trap(bot.botName, w, c, new BlockPos(c.getX() + RADIUS + 1, c.getY() + 1, c.getZ()));
+    /** Builds the underground shaft and the flat, red-wool marked retracting floor. */
+    private static Trap build(BotPlayer bot, BlockPos c, Style style) {
+        World w = bot.getBukkitEntity().getWorld();
+        boolean axisX = RND.nextBoolean();
+        int dx = axisX ? 1 : 0, dz = axisX ? 0 : 1;
+        if (style == Style.PIZZA && RND.nextBoolean()) dx = -dx;   // diagonal either way
+        BlockPos trigger = c.offset(-dx * 2, 0, -dz * 2);
+        Trap t = new Trap(bot.botName, w, style, c, dx, dz, trigger);
+
+        // The five retracting floor panels: straight along an axis, or a 5-block diagonal for pizza.
+        for (int i = -2; i <= 2; i++) {
+            int px, pz;
+            if (style == Style.STRAIGHT) { px = c.getX() + dx * i; pz = c.getZ() + dz * i; }
+            else { px = c.getX() + i; pz = c.getZ() + (i >= 0 ? i : 0); }   // diagonal staircase "wedge"
+            Block b = w.getBlockAt(px, c.getY(), pz);
+            t.panels.add(new BlockPos(px, c.getY(), pz));
+        }
+
+        // Underground camo: hidden pressure plate and a compact piston/slime camo bar.
+        // Kept small so planting is fast and doesn't disturb the surrounding terrain.
+        Block tp = w.getBlockAt(trigger.getX(), trigger.getY() - 1, trigger.getZ());
+        tp.setType(Material.OAK_PRESSURE_PLATE);
+        t.deco.add(new BlockPos(tp.getX(), tp.getY(), tp.getZ()));
+        for (int i = -2; i <= 2; i++) {
+            Block camo = w.getBlockAt(c.getX() + dx * i, c.getY() - 2, c.getZ() + dz * i);
+            camo.setType(i % 2 == 0 ? Material.SLIME_BLOCK : Material.HONEY_BLOCK);
+            t.deco.add(new BlockPos(camo.getX(), camo.getY(), camo.getZ()));
+        }
+        Block piston = w.getBlockAt(c.getX() - dx * 3, c.getY() - 2, c.getZ() - dz * 3);
+        piston.setType(Material.STICKY_PISTON);
+        t.deco.add(new BlockPos(piston.getX(), piston.getY(), piston.getZ()));
+
+        // Visible flat-ground red-wool markings copied from the schematics:
+        // 5x1 = three parallel 5-long red stripes; pizza = a diagonal red wedge.
+        if (style == Style.STRAIGHT) {
+            for (int stripe : new int[]{-2, 1, 2})
+                for (int i = -2; i <= 2; i++)
+                    w.getBlockAt(c.getX() + dx * i - dz * stripe, c.getY(), c.getZ() + dz * i + dx * stripe)
+                            .setType(Material.RED_WOOL);
+        } else {
+            for (int i = -2; i <= 2; i++)
+                for (int k = 0; k <= 2 - Math.abs(i); k++)
+                    w.getBlockAt(c.getX() + i - k * dz, c.getY(), c.getZ() + (i >= 0 ? i : 0) + k * dx)
+                            .setType(Material.RED_WOOL);
+        }
+        w.playSound(t.location(), Sound.BLOCK_PISTON_EXTEND, 0.7f, 1.1f);
+        return t;
     }
 
     /** Best armed trap within reach of a bot, used for baiting. */
@@ -141,7 +177,7 @@ public final class Traps {
         return best;
     }
 
-    /** An armed trap that a player is near, so a bot can try to herd them onto the pad. */
+    /** An armed trap that a player is near, so a bot can try to herd them onto the marked strip. */
     public static Trap nearPlayer(Player p, double maxDist) {
         Trap best = null; double bd = maxDist * maxDist;
         for (Trap t : ALL) {
@@ -158,7 +194,7 @@ public final class Traps {
             Trap t = it.next();
             BotPlayer owner = Bots.BOTS.get(t.owner.toLowerCase());
             if (owner == null || !owner.isAlive() || owner.brain == null || !t.world.equals(owner.getBukkitEntity().getWorld())) {
-                if (t.state == State.TRIGGERED) clearWalls(t);
+                if (t.state == State.TRIGGERED) close(t);
                 it.remove();
                 continue;
             }
@@ -166,7 +202,7 @@ public final class Traps {
                 Player v = t.victim == null ? null : Bukkit.getPlayer(t.victim);
                 if (now >= t.releaseAt || v == null || !v.isValid() || v.isDead()
                         || !t.world.equals(v.getWorld()) || v.getLocation().distanceSquared(t.location()) > 100) {
-                    clearWalls(t);
+                    close(t);
                     t.state = State.SPENT;
                     t.rearmAt = now + 900 + RND.nextInt(600);
                     t.victim = null;
@@ -178,14 +214,12 @@ public final class Traps {
                 if (now >= t.rearmAt && !Settings.on("paused")) {
                     t.state = State.ARMED;
                     t.armedAt = now;
-                    t.world.playSound(new Location(t.world, t.lever.getX() + 0.5, t.lever.getY(), t.lever.getZ() + 0.5), Sound.BLOCK_LEVER_CLICK, 0.7f, 1.1f);
                 }
                 continue;
             }
             if (!Settings.on("traps") || !Settings.on("block-edit") || Settings.on("paused") || now - t.armedAt < 80) continue;
             if (owner.getBukkitEntity().getLocation().distanceSquared(t.location()) > 30 * 30) continue;
             if (owner.getBukkitEntity().isHandRaised()) continue;
-            // Who is on the pad? Only real, living, non-invisible players count.
             Player victim = null;
             for (Player p : t.world.getPlayers()) {
                 if (Bots.isBot(p) || p.getGameMode() == GameMode.SPECTATOR || p.isInvulnerable()
@@ -200,86 +234,78 @@ public final class Traps {
 
     public static boolean onPadPublic(Player p, Trap t) { return onPad(p, t); }
 
+    /** True when the player is standing on the marked/retracting flat-ground strip. */
     private static boolean onPad(Player p, Trap t) {
         Location l = p.getLocation();
-        return Math.abs(l.getX() - (t.center.getX() + 0.5)) <= RADIUS + 0.2
-                && Math.abs(l.getZ() - (t.center.getZ() + 0.5)) <= RADIUS + 0.2
-                && l.getY() >= t.center.getY() + 0.8 && l.getY() <= t.center.getY() + 2.2;
+        if (l.getY() < t.center.getY() + 0.7 || l.getY() > t.center.getY() + 2.2) return false;
+        for (BlockPos bp : t.panels) {
+            if (Math.abs(l.getX() - (bp.getX() + 0.5)) <= 0.85 && Math.abs(l.getZ() - (bp.getZ() + 0.5)) <= 0.85)
+                return true;
+        }
+        return false;
     }
 
     /** Higher when the victim is unprepared and the owner is close enough to follow up the trap. */
     private static double chanceScore(BotPlayer owner, Trap t, Player victim) {
-        double s = 0.02 + owner.brain.skill.ordinal() * 0.025;
-        if (!victim.isSprinting()) s += 0.04;
-        if (victim.getLocation().getY() - t.center.getY() - 1 < 0.35) s += 0.03;   // standing on the pad, not jumping
+        double s = 0.05 + owner.brain.skill.ordinal() * 0.03;
+        if (!victim.isSprinting()) s += 0.05;
+        if (victim.getLocation().getY() - t.center.getY() - 1 < 0.35) s += 0.05;
         double d = owner.getBukkitEntity().getLocation().distance(victim.getLocation());
-        if (d < 12) s += 0.08;
+        if (d < 12) s += 0.10;
         else if (d > 28) s *= 0.2;
         if (owner.hasLineOfSight(((CraftEntity) victim).getHandle())) s += 0.05;
-        if (victim.isBlocking()) s *= 0.35;
+        if (victim.isBlocking()) s *= 0.4;
         int others = 0;
         for (Player p : t.world.getPlayers()) if (!Bots.isBot(p) && p != victim && p.getLocation().distanceSquared(t.location()) < 100) others++;
         if (others > 0) s *= 0.4;
-        return Math.min(0.35, s);
+        return Math.min(0.45, s);
     }
 
-    /** Pulls the lever: raises a 5x5 cage with a gap on the owner's side and drops cobwebs on the victim. */
+    /** Springs the hidden plate: retracts the 5 floor panels, drops the victim into the shaft, webs the bottom. */
     private static void spring(Trap t, BotPlayer owner, Player victim) {
         World w = t.world;
-        Player me = owner.getBukkitEntity();
-        Material wall = me.getInventory().contains(Material.COBBLESTONE) ? Material.COBBLESTONE : Material.STONE;
-        Location le = new Location(w, t.lever.getX() + 0.5, t.lever.getY(), t.lever.getZ() + 0.5);
-        w.playSound(le, Sound.BLOCK_LEVER_CLICK, 1f, 0.9f);
-        Block lb = w.getBlockAt(t.lever.getX(), t.lever.getY(), t.lever.getZ());
-        if (lb.getBlockData() instanceof Powerable pd) { pd.setPowered(true); lb.setBlockData(pd); }
-        // Which side should stay open so the bot can reach in?
-        double dx = me.getLocation().getX() - (t.center.getX() + 0.5), dz = me.getLocation().getZ() - (t.center.getZ() + 0.5);
-        int gapX = Math.abs(dx) >= Math.abs(dz) ? (int) Math.signum(dx) * RADIUS : 0;
-        int gapZ = gapX == 0 ? (int) Math.signum(dz) * RADIUS : 0;
-        for (int dx2 = -RADIUS; dx2 <= RADIUS; dx2++)
-            for (int dz2 = -RADIUS; dz2 <= RADIUS; dz2++) {
-                boolean edge = Math.abs(dx2) == RADIUS || Math.abs(dz2) == RADIUS;
-                if (!edge || (dx2 == gapX && dz2 == gapZ)) continue;
-                for (int y = 1; y <= 3; y++) {
-                    Block b = w.getBlockAt(t.center.getX() + dx2, t.center.getY() + y, t.center.getZ() + dz2);
-                    if (b.isEmpty() || b.isReplaceable()) {
-                        b.setType(wall);
-                        t.placed.add(new BlockPos(b.getX(), b.getY(), b.getZ()));
-                    }
-                }
-            }
-        for (int x = -1; x <= 1; x++)
-            for (int z = -1; z <= 1; z++) {
-                Block b = w.getBlockAt(t.center.getX() + x, t.center.getY() + 1, t.center.getZ() + z);
-                if (b.isEmpty() || b.isReplaceable()) { b.setType(Material.COBWEB); t.placed.add(new BlockPos(b.getX(), b.getY(), b.getZ())); }
-            }
-        w.playSound(t.location(), Sound.BLOCK_STONE_PLACE, 1f, 0.8f);
+        Location soundAt = new Location(w, t.trigger.getX() + 0.5, t.trigger.getY(), t.trigger.getZ() + 0.5);
+        w.playSound(soundAt, Sound.BLOCK_LEVER_CLICK, 0.9f, 1.0f);
+        w.playSound(t.location(), Sound.BLOCK_PISTON_CONTRACT, 1f, 0.9f);
+        for (BlockPos p : t.panels) {
+            Block b = w.getBlockAt(p.getX(), p.getY(), p.getZ());
+            if (b.getType() != Material.AIR) b.setType(Material.AIR);
+        }
+        // A web at the bottom of the pit keeps the victim from simply jumping straight out.
+        for (int i = -2; i <= 2; i++) {
+            int x = t.center.getX() + (t.style == Style.STRAIGHT ? t.dx * i : i);
+            int z = t.center.getZ() + (t.style == Style.STRAIGHT ? t.dz * i : (i >= 0 ? i : 0));
+            Block bottom = w.getBlockAt(x, t.center.getY() - 4, z);
+            bottom.setType(Material.COBWEB);
+            t.placed.add(new BlockPos(bottom.getX(), bottom.getY(), bottom.getZ()));
+        }
         t.state = State.TRIGGERED;
         t.victim = victim.getUniqueId();
-        t.releaseAt = now() + 320;
+        t.releaseAt = now() + 260;
         owner.brain.trapPulled(victim, t);
-        Bots.debug(owner.botName + " pulled 5x5 trap on " + victim.getName());
+        Bots.debug(owner.botName + " sprang " + (t.style == Style.PIZZA ? "pizza" : "5x1") + " flatground trap on " + victim.getName());
     }
 
-    private static void clearWalls(Trap t) {
+    /** Re-extends the floor panels and clears the pit webs, leaving the flat ground camo intact. */
+    private static void close(Trap t) {
         for (BlockPos p : t.placed) {
             Block b = t.world.getBlockAt(p.getX(), p.getY(), p.getZ());
-            Material m = b.getType();
-            if (m == Material.COBBLESTONE || m == Material.STONE || m == Material.COBWEB) b.setType(Material.AIR);
+            if (b.getType() == Material.COBWEB) b.setType(Material.AIR);
         }
         t.placed.clear();
-        Block lb = t.world.getBlockAt(t.lever.getX(), t.lever.getY(), t.lever.getZ());
-        if (lb.getType() == Material.LEVER && lb.getBlockData() instanceof Powerable pd) {
-            pd.setPowered(false); lb.setBlockData(pd);
+        for (BlockPos p : t.panels) {
+            Block b = t.world.getBlockAt(p.getX(), p.getY(), p.getZ());
+            if (b.isEmpty()) b.setType(Material.RED_WOOL);
         }
+        t.world.playSound(t.location(), Sound.BLOCK_PISTON_EXTEND, 0.9f, 1.0f);
     }
 
-    /** Removes traps belonging to a bot (or all traps when null) and cleans up active cages. */
+    /** Removes traps belonging to a bot (or all traps when null) and cleans up active pits. */
     public static void remove(String owner) {
         for (Iterator<Trap> it = ALL.iterator(); it.hasNext(); ) {
             Trap t = it.next();
             if (owner == null || t.owner.equalsIgnoreCase(owner)) {
-                if (t.state == State.TRIGGERED) clearWalls(t);
+                if (t.state == State.TRIGGERED) close(t);
                 it.remove();
             }
         }
@@ -287,4 +313,3 @@ public final class Traps {
 
     public static void clear() { remove(null); }
 }
-

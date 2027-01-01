@@ -3,14 +3,16 @@ package me.bots;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.command.*;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.util.StringUtil;
+import org.bukkit.util.Vector;
 
 import java.io.File;
 import java.util.*;
 
 public final class Cmd implements CommandExecutor, TabCompleter {
-    private static final List<String> SUB = List.of("gui", "spawn", "remove", "clear", "list", "set", "walk", "kit", "toggle", "fight", "debug", "pause", "inspect", "skins", "teach", "style", "camp");
+    private static final List<String> SUB = List.of("gui", "spawn", "masspawn", "order", "remove", "clear", "list", "set", "walk", "kit", "toggle", "fight", "debug", "pause", "inspect", "skins", "teach", "style", "camp");
     private static final List<String> FIELDS = List.of("skill", "gear", "kit", "disposition", "style", "walk");
 
     static <E extends Enum<E>> E parse(Class<E> c, String s) {
@@ -66,6 +68,65 @@ public final class Cmd implements CommandExecutor, TabCompleter {
                 }
                 Bots.spawn(spawnPoint(me), r);
                 snd.sendMessage("Spawning " + r.count + " bot(s)...");
+            }
+            case "masspawn" -> {
+                if (me == null) return true;
+                int count = a.length > 1 ? parseInt(a[1], 10) : 10;
+                Disposition disp = a.length > 2 ? parse(Disposition.class, a[2]) : null;
+                String kitName = null;
+                CombatStyle style = null;
+                for (int i = 2; i < a.length; i++) {
+                    if (a[i].toLowerCase().startsWith("kit:")) {
+                        String kn = KitStore.clean(a[i].substring(4));
+                        if (KitStore.get(kn) != null) kitName = kn;
+                    }
+                    CombatStyle cs = parse(CombatStyle.class, a[i]);
+                    if (cs != null) style = cs;
+                }
+                massSpawn(me, count, disp, kitName, style);
+                snd.sendMessage("Spawning " + Math.max(1, Math.min(50, count)) + " bots in formation...");
+            }
+            case "order" -> {
+                if (a.length < 3) { snd.sendMessage("/bot order <name|all> <guard|roam|hunt|follow|dig|clear> [args]"); return true; }
+                String cmd = a[2].toLowerCase();
+                for (BotPlayer b : targets(a[1])) {
+                    BotBrain br = b.brain;
+                    switch (cmd) {
+                        case "clear", "none", "stop" -> br.clearOrder();
+                        case "guard" -> {
+                            Location anchor = me != null ? me.getLocation() : b.getBukkitEntity().getLocation();
+                            if (me != null) {
+                                org.bukkit.block.Block tb = me.getTargetBlock(null, 20);
+                                if (tb != null && tb.getType().isSolid()) anchor = tb.getLocation().add(0.5, 1, 0.5);
+                            }
+                            br.setOrder(BotBrain.Order.GUARD, anchor, null, null, null, a.length > 3 ? parseInt(a[3], 12) : 12);
+                        }
+                        case "roam" -> {
+                            int radius = a.length > 3 ? parseInt(a[3], 20) : 20;
+                            Location anchor = me != null ? me.getLocation() : b.getBukkitEntity().getLocation();
+                            if (me != null && a.length > 5) try {
+                                anchor = new Location(me.getWorld(), Double.parseDouble(a[4]), anchor.getY(), Double.parseDouble(a[5]));
+                            } catch (NumberFormatException ignored) {}
+                            br.setOrder(BotBrain.Order.ROAM_AREA, anchor, null, null, null, radius);
+                        }
+                        case "hunt" -> {
+                            if (a.length < 4) { snd.sendMessage("/bot order <name|all> hunt <player|bot>"); return true; }
+                            Player tp = Bukkit.getPlayerExact(a[3]);
+                            BotPlayer tb = Bots.BOTS.get(a[3].toLowerCase());
+                            LivingEntity le = tp != null ? tp : tb != null ? tb.getBukkitEntity() : null;
+                            if (le == null) { snd.sendMessage("No such player or bot: " + a[3]); return true; }
+                            br.setOrder(BotBrain.Order.HUNT, null, le.getUniqueId(), le.getName(), null, 0);
+                        }
+                        case "follow", "dig" -> {
+                            Player follow = me;
+                            if (a.length > 3) { Player other = Bukkit.getPlayerExact(a[3]); if (other != null) follow = other; }
+                            if (follow == null) { snd.sendMessage("Specify a player to " + cmd + "."); return true; }
+                            br.setOrder(cmd.equals("dig") ? BotBrain.Order.DIG_FOR : BotBrain.Order.FOLLOW, null, null, null, follow, 0);
+                        }
+                        default -> { snd.sendMessage("Unknown order: " + cmd); return true; }
+                    }
+                }
+                snd.sendMessage("Order updated: " + cmd);
             }
             case "remove" -> {
                 if (a.length < 2) { snd.sendMessage("/bot remove <name|all>"); return true; }
@@ -173,6 +234,22 @@ public final class Cmd implements CommandExecutor, TabCompleter {
         return true;
     }
     private boolean bad(CommandSender s, String v) { s.sendMessage("Invalid value: " + v); return true; }
+    private static int parseInt(String s, int def) { try { return Integer.parseInt(s); } catch (NumberFormatException e) { return def; } }
+    /** Spawns a formation of bots in rows of five ahead of the player, for mass spawning. */
+    static void massSpawn(Player p, int count, Disposition disp, String kitName, CombatStyle style) {
+        count = Math.max(1, Math.min(50, count));
+        Location center = spawnPoint(p);
+        Vector fwd = p.getLocation().getDirection().setY(0).normalize();
+        if (fwd.lengthSqr() < 1e-4) fwd = new Vector(0, 0, 1);
+        Vector right = new Vector(-fwd.getZ(), 0, fwd.getX());
+        for (int i = 0; i < count; i++) {
+            int row = i / 5, col = (i % 5) - 2;
+            Location loc = center.clone().add(right.clone().multiply(col * 1.5)).add(fwd.clone().multiply(row * 1.5));
+            Bots.SpawnReq r = new Bots.SpawnReq();
+            r.disp = disp; r.kitName = kitName; r.style = style;
+            Bots.spawn(loc, r);
+        }
+    }
     static Location spawnPoint(Player me) {
         Location base = me.getLocation().add(me.getLocation().getDirection().setY(0).normalize().multiply(4));
         return base.getBlock().isPassable() && base.clone().add(0, 1, 0).getBlock().isPassable() ? base : me.getLocation();
@@ -195,6 +272,18 @@ public final class Cmd implements CommandExecutor, TabCompleter {
                 for (Player op : Bukkit.getOnlinePlayers()) if (!Bots.isBot(op)) out.add(op.getName());
                 out.addAll(names(Skill.class)); out.addAll(names(Gear.class)); out.addAll(names(Kind.class));
                 out.addAll(names(Disposition.class)); out.addAll(names(CombatStyle.class));
+            }
+            case "masspawn" -> {
+                if (a.length == 2) out.addAll(List.of("5", "10", "20", "35", "50"));
+                else if (a.length == 3) out.addAll(names(Disposition.class));
+                else { for (String k : KitStore.names()) out.add("kit:" + k); out.addAll(names(CombatStyle.class)); }
+            }
+            case "order" -> {
+                if (a.length == 2) { out.add("all"); out.addAll(botNames()); }
+                else if (a.length == 3) out.addAll(List.of("guard", "roam", "hunt", "follow", "dig", "clear"));
+                else if (a.length == 4 && !a[2].equalsIgnoreCase("guard") && !a[2].equalsIgnoreCase("roam") && !a[2].equalsIgnoreCase("clear")) {
+                    for (Player op : Bukkit.getOnlinePlayers()) out.add(op.getName());
+                }
             }
             case "remove", "walk", "style", "inspect" -> {
                 if (a.length == 2) { out.add("all"); out.addAll(botNames()); }

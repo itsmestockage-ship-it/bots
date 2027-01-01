@@ -55,7 +55,9 @@ final class Builder {
         if (!Settings.on("block-edit")) return false;
         ServerLevel level = bot.serverLevel();
         BlockPos below = bot.blockPosition().below();
-        if (!level.getBlockState(below.below()).getFluidState().isEmpty()) return false;   // don't dig into lava or water
+        // Don't dig into lava, but water is fine: bots can dig and chase underwater ("mole underwater").
+        org.bukkit.block.Block twoDown = bot.getBukkitEntity().getWorld().getBlockAt(below.below().getX(), below.below().getY(), below.below().getZ());
+        if (twoDown.getType() == Material.LAVA || twoDown.isLiquid() && !twoDown.getType().name().contains("WATER")) return false;
         brain.turnTo(bot.getYRot(), 90f, 90f, 0.6f);
         return mine(below);
     }

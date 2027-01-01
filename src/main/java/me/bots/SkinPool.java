@@ -49,7 +49,7 @@ public final class SkinPool {
         } catch (Exception ignored) {}
         loadDisk();
         if (Bots.I.getConfig().getBoolean("skins-prefetch", true))
-            Bukkit.getScheduler().runTaskTimerAsynchronously(Bots.I, SkinPool::prefetchOne, 200L, 240L);   // one new skin every 12 seconds
+            Bukkit.getScheduler().runTaskTimerAsynchronously(Bots.I, SkinPool::prefetchOne, 40L, 60L);   // one new skin every 3 seconds
     }
     public static void shutdown() { NET.shutdown(); }
 

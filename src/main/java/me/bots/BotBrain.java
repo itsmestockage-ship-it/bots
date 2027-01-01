@@ -33,6 +33,7 @@ import org.bukkit.entity.Monster;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.PotionMeta;
+import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.potion.PotionType;
 import org.bukkit.util.RayTraceResult;
@@ -100,6 +101,17 @@ public final class BotBrain {
     private boolean trapBaiting, trapChasing;
     private Traps.Trap trapGoal;
     private Vec3 roamGoal;
+
+    // player-issued orders (via /bot command or the per-bot control menu)
+    public enum Order { NONE, GUARD, ROAM_AREA, HUNT, FOLLOW, DIG_FOR }
+    public Order order = Order.NONE;
+    public Vec3 orderPos;
+    public UUID orderTargetId;
+    public String orderTargetName;
+    public Player orderPlayer;
+    public int orderRadius = 12;
+    private Vec3 orderRoamPoint;
+    private int orderRepickAt;
     // bandit encounter: stare -> surround -> jump
     private int banditSeenSince = -9999, banditJumpAt = -9999;
     private UUID banditFocus;
@@ -131,6 +143,31 @@ public final class BotBrain {
         trapGoal = trap; trapBaiting = false; trapChasing = true;
         engage = 0; baitLeft = 0; hit = Hit.SPRINT;
         nav.clear(); build.stop();
+    }
+
+    /** Issues an order to this bot. pos = guard/roam/dig anchor, target = hunt UUID, follower = follow/dig-for player. */
+    public void setOrder(Order o, Location pos, UUID target, String targetName, Player follower, int radius) {
+        order = o == null ? Order.NONE : o;
+        orderPos = pos == null ? null : new Vec3(pos.getX(), pos.getY(), pos.getZ());
+        orderTargetId = target; orderTargetName = targetName; orderPlayer = follower;
+        orderRadius = Math.max(3, radius);
+        orderRoamPoint = null; orderRepickAt = 0;
+        nav.clear(); build.stop(); wanderLeft = 0; dig = Dig.NONE;
+        if (order == Order.HUNT && target != null) {
+            org.bukkit.entity.Entity e = Bukkit.getEntity(target);
+            if (e instanceof LivingEntity le && valid(me(), le)) {
+                this.target = le; provoker = e.getUniqueId(); provokedAt = t; engage = 0; lastMode = null;
+            }
+        }
+        if (order != Order.NONE) walk = false;
+    }
+    public void clearOrder() { setOrder(Order.NONE, null, null, null, null, 12); }
+    public String orderLabel() {
+        if (order == Order.NONE) return "none";
+        String extra = orderTargetName != null ? " " + orderTargetName
+                : orderPlayer != null ? " " + orderPlayer.getName()
+                : orderPos != null ? String.format(" (%.0f, %.0f, %.0f)", orderPos.x, orderPos.y, orderPos.z) : "";
+        return order.name().toLowerCase().replace('_', ' ') + extra;
     }
     /** A bandit spotted an intruder: camp mates become aware (they may still stare/close in before jumping). */
     public void spotBanditTarget(Player p) {
@@ -332,6 +369,11 @@ public final class BotBrain {
 
     private LivingEntity chooseTarget(Player me) {
         if (walk || disp == Disposition.DUMMY) return null;
+        if (order == Order.HUNT && orderTargetId != null) {
+            org.bukkit.entity.Entity oe = Bukkit.getEntity(orderTargetId);
+            if (oe instanceof LivingEntity le && valid(me, le) && !ignored(le)) return le;
+            order = Order.NONE; orderTargetId = null; orderTargetName = null;
+        }
         LivingEntity prov = null;
         if (provoker != null && Bukkit.getEntity(provoker) instanceof LivingEntity le) prov = le;
         boolean provoked = prov != null && prov != me && valid(me, prov) && t - provokedAt < 400 && !ignored(prov);
@@ -343,7 +385,7 @@ public final class BotBrain {
             if (target instanceof Player && valid(me, target) && !ignored(target)
                     && !(bandit && target.hasPotionEffect(PotionEffectType.INVISIBILITY))) playerTarget = target;
             else {
-                double range = bandit || roaming ? Math.max(Bots.aggro, Bandits.aggroRange()) : Bots.aggro;
+                double range = order == Order.GUARD ? 18 : bandit || roaming ? Math.max(Bots.aggro, Bandits.aggroRange()) : Bots.aggro;
                 double bd = Double.MAX_VALUE;
                 for (Player p : me.getWorld().getPlayers()) {
                     if (p == me || !valid(me, p) || ignored(p)) continue;
@@ -427,7 +469,8 @@ public final class BotBrain {
     }
     private boolean desperate() { return Settings.on("desperate-pacifists") && (recentDamage > 7 || me().getHealth() <= 6); }
     private boolean shouldFlee(Player me, double dist) {
-        if (t < forceFightUntil && dist < 6) return false;                                    // found in a hole: fight your way out
+        if (order == Order.HUNT) return false;                                              // explicit hunt order overrides pacifist caution
+        // Found while hiding: break out (handled by digHide) and keep running, don't turn into a fighter.
         return switch (disp) {
             case DUMMY -> false;
             case PACIFIST -> !(desperate() && t - hurtAt < 160 && dist < 4.5);              // a cornered, hurt pacifist fights back
@@ -496,6 +539,7 @@ public final class BotBrain {
     private void lose(LivingEntity tgt) {
         ignoredId = tgt.getUniqueId(); ignoreUntil = t + 300;
         target = null; provoker = null; lastKnown = null; lastTargetId = null;
+        trapDone();
         nav.clear(); build.stop();
     }
 
@@ -512,6 +556,20 @@ public final class BotBrain {
         prevTargetPos = pos;
         if (!sensed) { search(me, tgt); return; }
         if (trapCombat(me, tgt, d)) return;
+
+        // A sprung flat-ground trap: rush the victim in the pit and finish them instead of backing off.
+        if (trapChasing && trapGoal != null && tgt instanceof Player p && p.getUniqueId().equals(trapGoal.victim)) {
+            aim(te, false);
+            if (d > 4.6) {
+                nav.clear(); build.stop();
+                Vec3 to = te.position().subtract(bot.position());
+                Vec3 flat = new Vec3(to.x, 0, to.z);
+                if (flat.lengthSqr() > 1e-4) steer(flat.normalize(), 1f);
+                bot.setSprinting(true);
+                if (bot.onGround() && Math.abs(te.getY() - bot.getY()) > 0.6) bot.setJumping(true);
+                if (d > 14 || t - hurtAt > 220) trapDone();
+            } else bot.setSprinting(false);
+        }
 
         diveWanted = bot.isInWater() && te.getY() + 0.5 < bot.getY();
         if (blunderLeft > 0) blunderLeft--; else if (rnd.nextFloat() < skill.blunder / 20f) blunderLeft = 3 + rnd.nextInt(8);
@@ -538,7 +596,7 @@ public final class BotBrain {
         if (w == W.BOW) { shoot(me, tgt, te, d, los); return; }
         applyWeapon(me, w);
         boolean contact = d < 4.2 && los;
-        if (!contact && potUpTick(me, d)) return;         // pot up (fire resistance, speed, strength) before the fight
+        if (potUpTick(me, d)) return;                     // pot up & repot (fire resistance, speed, strength)
 
         if (contact) {
             if (!inExchange) {
@@ -585,10 +643,15 @@ public final class BotBrain {
 
         // ---- attack
         boolean inCombo = comboHits >= 1 && t - lastHit < 30 && skill.ordinal() >= 2;     // good players keep the pressure on during a combo
-        boolean inReach = d <= (inCombo ? 3.2 : 3.0) && los;
-        boolean aimOk = angleTo(te) < 10 + skill.aimErr;
+        // Real players swing from ~2.4-3.0 blocks: weaker bots misjudge reach, good ones hit at the edge.
+        double maxReach = 2.4 + skill.ordinal() * 0.2 + (inCombo ? 0.1 : 0);
+        boolean inReach = d <= maxReach && los;
+        boolean aimOk = angleTo(te) < 8 + skill.aimErr;
         boolean falling = !bot.onGround() && bot.fallDistance > 0f && bot.getDeltaMovement().y < 0;
-        boolean modeOk = bot.isInWater() || (plan == W.MACE ? bot.fallDistance > 1.5f : (hit == Hit.SPRINT || falling || t - critSince > 26));
+        // A mace still swings normally on the ground; the smash bonus needs the fall, but bots must not stand there unable to hit.
+        boolean modeOk = bot.isInWater() || (plan == W.MACE
+                ? (bot.fallDistance > 1.5f || (bot.onGround() && d < 2.8f))
+                : (hit == Hit.SPRINT || falling || t - critSince > 26));
         boolean styled = style != null && !style.samples.isEmpty();
         if (inReach && engage <= 0 && scale >= (inCombo ? 0.9f : 0.95f) && aimOk && modeOk && !bot.isUsingItem() && blunderLeft == 0 && t >= maceGuardUntil && (!styled || styleSwing)) {
             if (!isWeapon(me.getInventory().getItemInMainHand().getType()) && !eating) {      // never punch with a pickaxe
@@ -664,7 +727,8 @@ public final class BotBrain {
         // it here would make every attack a ~20% weak hit with no crits and no sprint-hit knockback.
         bot.swing(InteractionHand.MAIN_HAND, true);
         Bots.SWINGS.put(me.getUniqueId(), Bukkit.getCurrentTick());
-        double miss = skill.miss * 0.5 + (disp == Disposition.PACIFIST ? 0.35 : 0);     // desperate swings are sloppy
+        double reach = bot.distanceTo(te);
+        double miss = skill.miss + Math.max(0, reach - 2.3) * 0.22 + (disp == Disposition.PACIFIST ? 0.30 : 0);
         if (rnd.nextDouble() < miss) { bot.resetAttackStrengthTicker(); return; }
         boolean wasCrit = hit == Hit.CRIT;
         bot.attack(te);
@@ -833,6 +897,15 @@ public final class BotBrain {
         // Ground launch for mace engage (non-elytra or fallback).
         if (bot.onGround() && d > 3.0 && d < 14 && t - lastLaunch > (70 - skill.ordinal() * 8)
                 && rnd.nextFloat() < 0.03f * skillFactor) { windBoost(me); return; }
+        // Normal macing: jump toward the target so the falling smash actually lands in melee range.
+        if (bot.onGround() && d > 1.5 && d < 5.0 && bot.getAttackStrengthScale(0.5f) > 0.75f
+                && !bot.isUsingItem() && rnd.nextFloat() < 0.12f * skillFactor) {
+            Vec3 to = te.position().subtract(bot.position());
+            Vec3 flat = new Vec3(to.x, 0, to.z);
+            if (flat.lengthSqr() > 1e-4) steer(flat.normalize(), 0.9f);
+            bot.setSprinting(false); bot.setJumping(true);
+            if (plan != W.MACE) { plan = W.MACE; planUntil = t + 24; }
+        }
         if (!bot.onGround() && bot.getDeltaMovement().y < -0.05) {
             Vec3 to = te.position().subtract(bot.position());
             if (to.horizontalDistanceSqr() > 0.25) steer(new Vec3(to.x, 0, to.z).normalize(), 0.85f + 0.15f * skill.ordinal());
@@ -1127,12 +1200,11 @@ public final class BotBrain {
     private boolean maybeHeal(Player me, LivingEntity tgt, Entity te, double d) {
         if (eating) {
             Vec3 away = bot.position().subtract(te.position());
-            // Keep creating space while eating; don't stand still and get comboed.
-            if (d < 8) steer(new Vec3(away.x, 0, away.z), 1f);
-            bot.setSprinting(d < 8);
-            if (d < 4 && t - lastHit > 14 && bot.hasLineOfSight(te) && bot.getAttackStrengthScale(0.5f) > 0.95f) strike(me, te);
-            // Good/pro bots eat to full when safe enough.
-            if (skill.ordinal() >= 2 && me.getHealth() >= me.getMaxHealth() - 0.5 && me.getFoodLevel() >= 20 && d > 7.5) {
+            // Keep creating space while eating; don't stand still and get comboed, and never attack mid-gap.
+            if (d < 9) steer(new Vec3(away.x, 0, away.z), 1f);
+            bot.setSprinting(d < 9);
+            // Good/pro bots finish the whole gap to full health and saturation when far enough away.
+            if (me.getHealth() >= me.getMaxHealth() - 0.5 && me.getFoodLevel() >= 20 && (skill.ordinal() < 2 || d > 7.5)) {
                 bot.stopUsingItem(); eating = false;
             }
             return true;
@@ -1169,35 +1241,38 @@ public final class BotBrain {
         }
         return -1;
     }
-    /** Throws a splash potion. Some bots look UP when they throw (and wait for it to come down), others look DOWN at their feet. */
+    /** Throws a splash potion. Some bots look straight UP (and wait for it to land), others look straight DOWN at their feet. */
     private boolean throwPotion(Player me, PotionType type, boolean forceDown) {
         int idx = findPotion(me, type);
         if (idx < 0) return false;
         boolean up = pers.potUp && !forceDown;
-        turnTo(bot.getYRot(), up ? -75f : 88f, 90f, 1f);
+        // Snap the pitch BEFORE using the item: easing over ticks would throw the potion several blocks in front.
+        bot.setXRot(up ? -84f : 89f);
+        bot.setYHeadRot(bot.getYRot());
         if (idx > 8) {                                   // pull it into the hotbar the way a player would
             ItemStack a = me.getInventory().getItem(UTIL), b = me.getInventory().getItem(idx);
             me.getInventory().setItem(UTIL, b); me.getInventory().setItem(idx, a);
             idx = UTIL;
         }
         boolean ok = useHotbar(me, idx);
-        if (ok) potWait = up ? 24 : 3;                   // stand still so the splash actually reaches us
+        if (ok) potWait = up ? 36 : 4;                   // stand still until the splash actually lands
         return ok;
     }
     private PotionType nextBuffPot(Player me) {
         PotionType[][] want = {{PotionType.FIRE_RESISTANCE}, {PotionType.STRONG_SWIFTNESS, PotionType.SWIFTNESS}, {PotionType.STRONG_STRENGTH, PotionType.STRENGTH}};
         PotionEffectType[] eff = {PotionEffectType.FIRE_RESISTANCE, PotionEffectType.SPEED, PotionEffectType.STRENGTH};
         for (int i = 0; i < 3; i++) {
-            if (me.hasPotionEffect(eff[i])) continue;
+            org.bukkit.potion.PotionEffect active = me.getPotionEffect(eff[i]);
+            if (active != null && active.getDuration() > 70) continue;   // repot as soon as a buff is about to run out
             for (PotionType p : want[i]) if (!noPot.contains(p) && findPotion(me, p) >= 0) return p;
         }
         return null;
     }
-    /** Before a fight (while the enemy is still far away) good bots throw fire resistance, speed and strength. */
+    /** Pot up before and during fights; repot fire resistance, speed and strength whenever they run out. */
     private boolean potUpTick(Player me, double d) {
         if (!Settings.on("potions")) return false;
         if (potWait > 0) { potWait--; return true; }
-        if (!willPot || potted || potCd > 0 || d < 9) return false;
+        if (!willPot || potCd > 0 || d < 4.5) return false;
         PotionType need = nextBuffPot(me);
         if (need == null) { potted = true; return false; }
         if (throwPotion(me, need, false)) { potCd = 14; return true; }
@@ -1255,7 +1330,8 @@ public final class BotBrain {
         if (nav.wantJump()) bot.setJumping(true);
         if (bot.isInWater()) bot.setJumping(!diveWanted);
         else if (bot.onGround() && rnd.nextFloat() < 0.09f) bot.setJumping(true);      // sprint-jump while running, like a player
-        if (d < 2.8 && (nav.blocked() || nav.dir() == null) && t - lastHit > 14 && bot.hasLineOfSight(te)) {
+        if (eating && bot.isUsingItem()) { bot.stopUsingItem(); eating = false; }
+        if (!eating && d < 2.8 && (nav.blocked() || nav.dir() == null) && t - lastHit > 14 && bot.hasLineOfSight(te)) {
             aim(te, false);
             if (bot.getAttackStrengthScale(0.5f) > 0.9f && rnd.nextFloat() < 0.6f) strike(me, te);
         }
@@ -1330,8 +1406,10 @@ public final class BotBrain {
                 return true;
             }
             case WAIT -> {
-                if (t - hurtAt < 25) {                                   // someone found us: get out and fight, do not sit there
-                    forceFightUntil = t + 240; dig = Dig.NONE; build.stop(); return false;
+                if (t - hurtAt < 20 || threatDistance(me) < 4.5) {      // someone found us: break out of the hole and run
+                    forceFightUntil = 0;
+                    dig = bot.getY() < holeY - 0.5 || moleEntrance == null ? Dig.EXIT : Dig.TUNNEL_OUT;
+                    build.stop(); return true;
                 }
                 bot.setShiftKeyDown(true);
                 if (waitLeft > 0) waitLeft--;
@@ -1410,6 +1488,7 @@ public final class BotBrain {
 
     // ===================================================================== idle life
     private void idle(Player me) {
+        if (orderIdle(me)) return;
         if (!Settings.on("idle-life")) { turnTo(wanderYaw, 0f, 2f); return; }
         if (--wanderLeft <= 0) pickActivity(me);
         switch (act) {
@@ -1425,6 +1504,80 @@ public final class BotBrain {
             default -> followActivity();
         }
     }
+    /** Player-issued standing orders, handled when no enemy needs fighting. */
+    private boolean orderIdle(Player me) {
+        if (order == Order.NONE || order == Order.HUNT) return false;
+        if (order == Order.FOLLOW || order == Order.DIG_FOR) {
+            if (orderPlayer == null || !orderPlayer.isOnline() || !me.getWorld().equals(orderPlayer.getWorld())) return false;
+            Entity te = handle(orderPlayer);
+            Vec3 to = te.position().subtract(bot.position());
+            double d = Math.hypot(to.x, to.z);
+            if (order == Order.DIG_FOR && Settings.on("block-edit") && d < 8) {
+                RayTraceResult hit = orderPlayer.rayTraceBlocks(6.0, FluidCollisionMode.NEVER);
+                if (hit != null && hit.getHitBlock() != null) {
+                    org.bukkit.block.Block targetBlock = hit.getHitBlock();
+                    BlockPos bp = new BlockPos(targetBlock.getX(), targetBlock.getY(), targetBlock.getZ());
+                    Material m = targetBlock.getType();
+                    if (!m.isInteractable() && !m.name().contains("BED") && m.getHardness() >= 0
+                            && bot.getEyePosition().distanceToSqr(Vec3.atCenterOf(bp)) < 4.8 * 4.8) {
+                        return build.mineBlock(bp);
+                    }
+                    if (d > 2.2) {
+                        nav.clear(); lookAt(Vec3.atCenterOf(bp), 0.6f);
+                        steer(new Vec3(to.x, 0, to.z).normalize(), 0.9f);
+                    }
+                    return true;
+                }
+            }
+            if (d > 3.2) {
+                nav.followEntity(te);
+                nav.tick();
+                Vec3 dir = nav.dir();
+                if (dir == null) dir = new Vec3(to.x, 0, to.z).normalize();
+                lookDir(dir); steer(dir, 1f); bot.setSprinting(d > 6);
+                if (nav.wantJump()) bot.setJumping(true);
+            } else {
+                nav.clear(); lookAt(te.getEyePosition(), 0.5f); bot.setSprinting(false);
+            }
+            return true;
+        }
+        if (orderPos == null) return false;
+        Vec3 here = bot.position();
+        double dist = Math.hypot(orderPos.x - here.x, orderPos.z - here.z);
+        if (order == Order.GUARD) {
+            if (dist > 4.0) {
+                nav.clear(); Vec3 dir = new Vec3(orderPos.x - here.x, 0, orderPos.z - here.z).normalize();
+                lookDir(dir); steer(dir, 0.95f); bot.setSprinting(dist > 9);
+                if (bot.onGround() && dist > 5 && rnd.nextFloat() < 0.04f) bot.setJumping(true);
+            } else {
+                nav.clear(); bot.setSprinting(false);
+                wanderYaw += (rnd.nextFloat() - 0.5f) * 12f;
+                turnTo(wanderYaw, -6f, 3f);
+            }
+            return true;
+        }
+        if (order == Order.ROAM_AREA) {
+            if (dist > orderRadius) orderRoamPoint = null;
+            if (orderRoamPoint == null || bot.position().distanceToSqr(orderRoamPoint) < 4 || t >= orderRepickAt || nav.blocked()) {
+                double ang = rnd.nextDouble() * Math.PI * 2;
+                double r = 2 + rnd.nextDouble() * Math.max(2, orderRadius - 2);
+                orderRoamPoint = new Vec3(orderPos.x + Math.cos(ang) * r, orderPos.y, orderPos.z + Math.sin(ang) * r);
+                orderRepickAt = t + 180 + rnd.nextInt(120);
+                nav.clear();
+            }
+            Vec3 flat = new Vec3(orderRoamPoint.x - here.x, 0, orderRoamPoint.z - here.z);
+            if (flat.lengthSqr() > 1) {
+                nav.tick();
+                Vec3 dir = nav.active() ? nav.dir() : flat.normalize();
+                if (dir == null) dir = flat.normalize();
+                lookDir(dir); steer(dir, 0.9f); bot.setSprinting(rnd.nextFloat() < 0.2f);
+                if (nav.wantJump()) bot.setJumping(true);
+            }
+            return true;
+        }
+        return false;
+    }
+
     private void followActivity() {
         if (act == Activity.CURIOUS && curious != null && curious.isOnline()) {
             Entity te = handle(curious);
